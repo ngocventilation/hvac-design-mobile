@@ -1,0 +1,105 @@
+import { DEFAULT_PRESSURE_ITEMS } from '../calc/pressureDrop.js';
+
+const STORAGE_KEY = 'airspec_hvac_state_v1';
+
+export function createDefaultState() {
+  return {
+    tab: 'cooling', // 'cooling' | 'duct' | 'pressure' | 'vent' | 'projects'
+    unitSystem: 'SI', // 'SI' | 'IP'
+    theme: 'light', // 'light' | 'dark'
+    cooling: {
+      roomName: 'Phòng làm việc Tầng 3',
+      spaceType: 'office',
+      climateZone: 'south',
+      area: 45,
+      height: 3.0,
+      occupants: 5,
+      outdoorDB: 35,
+      outdoorRH: 65,
+      indoorDB: 24,
+      indoorRH: 55,
+      exposedWallArea: 18,
+      glassArea: 8,
+      orientation: 'E',
+      shading: 'blind',
+      roofType: 'internalFloor',
+      lightingWm2: 12,
+      equipmentWm2: 15,
+      deltaTSupplyC: 10,
+      safetyFactorPct: 10,
+    },
+    duct: {
+      runName: 'Ống gió cấp chính SA-01',
+      airflowM3h: 1800,
+      method: 'friction', // 'friction' | 'velocity'
+      shape: 'rect', // 'rect' | 'round'
+      systemType: 'mainSupply',
+      materialId: 'galvanized',
+      targetFrictionPaM: 1.0,
+      targetVelocityMs: 6.5,
+      maxHeightMm: 0,
+      ductLengthM: 18,
+    },
+    pressure: {
+      runName: 'Nhánh bất lợi nhất (Index Run)',
+      airflowM3h: 1800,
+      shape: 'rect',
+      widthMm: 450,
+      heightMm: 300,
+      diameterMm: 400,
+      lengthM: 28,
+      roughnessMm: 0.09,
+      fanEfficiency: 0.65,
+      motorEfficiency: 0.88,
+      safetyPct: 15,
+      items: structuredClone(DEFAULT_PRESSURE_ITEMS),
+      addFittingId: 'elbow90_rect_vaned',
+    },
+    vent: {
+      roomName: 'Phòng họp lớn',
+      spaceId: 'meeting',
+      area: 36,
+      height: 3.0,
+      people: 14,
+      ach: 10,
+      diffuserId: 'sag_ceil',
+      diffuserQty: 4,
+      // Fan affinity law calculator
+      fanQ1: 2000,
+      fanP1: 250,
+      fanKw1: 0.75,
+      fanN1: 1450,
+      fanN2: 1160,
+    },
+    projectName: 'Dự án Văn phòng ABC',
+    entries: [],
+  };
+}
+
+export function loadState() {
+  const def = createDefaultState();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return def;
+    const saved = JSON.parse(raw);
+    return {
+      ...def,
+      ...saved,
+      cooling: { ...def.cooling, ...(saved.cooling || {}) },
+      duct: { ...def.duct, ...(saved.duct || {}) },
+      pressure: { ...def.pressure, ...(saved.pressure || {}), items: saved.pressure?.items ?? def.pressure.items },
+      vent: { ...def.vent, ...(saved.vent || {}) },
+      entries: Array.isArray(saved.entries) ? saved.entries : [],
+    };
+  } catch {
+    return def;
+  }
+}
+
+export function saveState(state) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore quota errors in private browsing
+  }
+}

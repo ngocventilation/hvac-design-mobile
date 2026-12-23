@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { calculateCoolingLoad, humidityRatio } from '../src/calc/coolingLoad.js';
+import {
+  calcRectDuctMetrics,
+  calcRoundDuctMetrics,
+  colebrookFrictionFactor,
+  equivalentDiameterMm,
+  sizeDuct,
+} from '../src/calc/ductSizing.js';
+import { calculatePressureDrop } from '../src/calc/pressureDrop.js';
+import { FACTORS, cToF, fToC } from '../src/calc/units.js';
+import { calculateAffinityLaws, calculateVentilation } from '../src/calc/ventilation.js';
+
+test('Unit conversions SI <-> Imperial are accurate', () => {
+  assert.ok(Math.abs(1 * FACTORS.KW_TO_RT - 0.284345) < 1e-4);
+  assert.ok(Math.abs(1000 * FACTORS.M3H_TO_CFM - 588.578) < 0.05);
+  assert.ok(Math.abs(1 * FACTORS.PA_M_TO_INWG_100FT - 0.122366) < 1e-4);
+  assert.ok(Math.abs(fToC(cToF(24)) - 24) < 1e-9);
+});
+
+test('Psychrometric humidity ratio matches ASHRAE sea-level tables', () => {
+  // 24°C, 50% RH -> ~0.0093 kg/kg
+  const wIn = humidityRatio(24, 50);
+  assert.ok(wIn > 0.0090 && wIn < 0.0096, `Expected ~0.0093, got ${wIn}`);
+  // 35°C, 65% RH -> ~0.0235 kg/kg
+  const wOut = humidityRatio(35, 65);
+  assert.ok(wOut > 0.0225 && wOut < 0.0245, `Expected ~0.0235, got ${wOut}`);
+});
+
+test('Cooling load for typical 45m2 HCMC office is physically realistic', () => {
+  const res = calculateCoolingLoad({
+    spaceType: 'office',
+    area: 45,
+    height: 3.0,
+    occupants: 5,
+    outdoorDB: 35,
+    outdoorRH: 65,
+    indoorDB: 24,
+    indoorRH: 55,
+    exposedWallArea: 18,
+    glassArea: 8,
+    orientation: 'E',
+    shading: 'blind',
+    roofType: 'internalFloor',
+    lightingWm2: 12,
+    equipmentWm2: 15,
+    safetyFactorPct: 10,
+  });
+  // Typical tropical Vietnam office load ~ 140-260 W/m2
+  assert.ok(res.loadIntensityWm2 > 120 && res.loadIntensityWm2 < 280, `Unexpected intensity: ${res.loadIntensityWm2}`);
+  assert.ok(res.shr > 0.60 && res.shr < 0.90, `Unexpected SHR: ${res.shr}`);
+  assert.ok(res.supplyAirM3h > 800 && res.supplyAirM3h < 3500);
+  assert.ok(res.freshAirM3h > 150);
+});
+
+test('Huebscher equivalent diameter & Colebrook-White match ASHRAE Ch.21', () => {
+  // 400 x 250 mm rect -> De = 1.3 * (400*250)^0.625 / (650)^0.25 = 343.33 mm
+  const de = equivalentDiameterMm(400, 250);
+  assert.ok(Math.abs(de - 343.33) < 0.1, `Expected ~343.33 mm, got ${de}`);
+
+  // Smooth/galvanized turbulent Re=1e5, eps/D=0.0002 -> f ≈ 0.0190
+  const f = colebrookFrictionFactor(1e5, 0.0002);
+  assert.ok(f > 0.0182 && f < 0.0198, `Expected ~0.0190, got ${f}`);
+});
+
+test('Duct sizer matches target friction rate ~1.0 Pa/m and computes 1180mm sections', () => {
+  const res = sizeDuct({
+    airflowM3h: 1800,
+    method: 'friction',
+    shape: 'round',
+    systemType: 'mainSupply',
+    materialId: 'galvanized',
+    targetFrictionPaM: 1.0,
+    ductLengthM: 18,
+  });
+  assert.ok(res.round.diameterMm >= 300 && res.round.diameterMm <= 400, `Got Ø${res.round.diameterMm}`);
+  assert.ok(res.round.frictionPaPerM <= 1.25 && res.round.frictionPaPerM >= 0.45);
+  assert.equal(res.sectionCount1180, Math.ceil(18000 / 1180));
+
+  const mRect = calcRectDuctMetrics(1800, 450, 300, 0.09);
+  const mRound = calcRoundDuctMetrics(1800, mRect.equivalentDiameterMm, 0.09);
+  assert.ok(mRect.velocityMs > 2 && mRect.velocityMs < 8);
+  assert.ok(Math.abs(mRect.frictionPaPerM - mRound.frictionPaPerM) < 0.35);
+});
+
+test('Static pressure drop & fan power scale properly', () => {
+  const res = calculatePressureDrop({
+    airflowM3h: 1800,
+    shape: 'rect',
+    widthMm: 450,
+    heightMm: 300,
+    lengthM: 28,
+    fanEfficiency: 0.65,
+    motorEfficiency: 0.88,
+    safetyPct: 15,
+    items: [
+      { id: '1', fittingId: 'elbow90_rect_vaned', qty: 3 },
+      { id: '2', fittingId: 'diffuser', qty: 1 },
+      { id: '3', fittingId: 'filter_g4', qty: 1 },
+    ],
+  });
+  assert.ok(res.straightPa > 10 && res.straightPa < 60);
+  assert.ok(res.componentPa === 110); // 25 + 85
+  assert.ok(Math.abs(res.designTotalPa - res.rawTotalPa * 1.15) < 1e-6);
+  assert.ok(res.motorInputKw > 0.05 && res.motorInputKw < 1.5);
+});
+
+test('Ventilation ACH & Fan Affinity Laws follow exact cubic rule', () => {
+  const v = calculateVentilation({
+    spaceId: 'meeting',
+    area: 36,
+    height: 3.0,
+    people: 14,
+    ach: 10,
+    diffuserId: 'sag_ceil',
+    diffuserQty: 4,
+  });
+  // Volume 108 m3 * 10 ACH = 1080 m3/h vs (14*8.5 + 36*0.3)*3.6 = 467.3 m3/h
+  assert.ok(Math.abs(v.flowByAchM3h - 1080) < 1e-6);
+  assert.equal(v.designFlowM3h, 1080);
+  assert.ok(v.diffuser.neckSideMm >= 150);
+
+  const fan = calculateAffinityLaws({ q1: 2000, p1: 250, kw1: 1.0, n1: 1000, n2: 500 });
+  assert.ok(Math.abs(fan.q2 - 1000) < 1e-6);
+  assert.ok(Math.abs(fan.p2 - 62.5) < 1e-6);
+  assert.ok(Math.abs(fan.kw2 - 0.125) < 1e-6);
+});

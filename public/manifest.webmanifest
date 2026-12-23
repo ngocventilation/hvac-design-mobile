@@ -1,0 +1,17 @@
+{
+  "name": "AirSpec HVAC — Thiết kế & Tính toán MEP",
+  "short_name": "AirSpec HVAC",
+  "description": "Ứng dụng di động tính toán tải lạnh, kích thước ống gió, tổn thất áp suất và thông gió theo TCVN 5687 & ASHRAE (SI/Imperial).",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F4F6F8",
+  "theme_color": "#0D6E8A",
+  "lang": "vi",
+  "categories": ["utilities", "productivity", "business"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

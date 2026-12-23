@@ -1,0 +1,554 @@
+import './styles/app.css';
+import {
+  CLIMATE_ZONES_VN,
+  SPACE_PRESETS,
+  calculateCoolingLoad,
+} from './calc/coolingLoad.js';
+import { DUCT_SYSTEM_TARGETS, sizeDuct } from './calc/ductSizing.js';
+import { calculatePressureDrop } from './calc/pressureDrop.js';
+import { VENTILATION_SPACES, calculateVentilation } from './calc/ventilation.js';
+import { FACTORS, fmt } from './calc/units.js';
+import { loadState, saveState } from './state/store.js';
+import { icons } from './ui/icons.js';
+import { renderCoolingResultsHtml, renderCoolingView } from './views/coolingView.js';
+import { renderDuctResultsHtml, renderDuctView } from './views/ductView.js';
+import { renderPressureResultsHtml, renderPressureView } from './views/pressureView.js';
+import { renderVentResultsHtml, renderVentView } from './views/ventView.js';
+import { renderProjectsView } from './views/projectsView.js';
+
+const state = loadState();
+let toastTimer = null;
+
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', state.theme);
+  const meta = document.getElementById('meta-theme-color');
+  if (meta) meta.setAttribute('content', state.theme === 'dark' ? '#0d141b' : '#0d6e8a');
+}
+
+function showToast(msg) {
+  let el = document.getElementById('toast-msg');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toast-msg';
+    el.className = 'toast';
+    el.setAttribute('role', 'status');
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function setNested(obj, path, value) {
+  const parts = path.split('.');
+  let cur = obj;
+  for (let i = 0; i < parts.length - 1; i++) {
+    cur = cur[parts[i]];
+  }
+  cur[parts[parts.length - 1]] = value;
+}
+
+function convertInputToSI(unitType, rawVal) {
+  const n = Number(rawVal);
+  if (!Number.isFinite(n)) return 0;
+  if (state.unitSystem !== 'IP') return n;
+
+  switch (unitType) {
+    case 'area': return n * FACTORS.FT2_TO_M2;
+    case 'length': return n * FACTORS.FT_TO_M;
+    case 'mm': return n * FACTORS.IN_TO_MM;
+    case 'airflow': return n * FACTORS.CFM_TO_M3H;
+    case 'velocity': return n * FACTORS.FPM_TO_MS;
+    case 'friction': return n / FACTORS.PA_M_TO_INWG_100FT;
+    case 'temp': return (n - 32) * 5 / 9;
+    default: return n;
+  }
+}
+
+function updateLiveResultsOnly() {
+  const root = document.querySelector('[data-role="results"]');
+  if (!root) return;
+
+  if (state.tab === 'cooling') {
+    root.innerHTML = renderCoolingResultsHtml(state);
+    const lbl = document.querySelector('[data-label="cooling.safetyFactorPct"]');
+    if (lbl) lbl.textContent = `${state.cooling.safetyFactorPct}%`;
+  } else if (state.tab === 'duct') {
+    root.innerHTML = renderDuctResultsHtml(state);
+    const lbl = document.querySelector('[data-label="duct.airflowM3h"]');
+    if (lbl) {
+      lbl.textContent = state.unitSystem === 'IP'
+        ? `${fmt(state.duct.airflowM3h, 0)} m³/h`
+        : `${fmt(state.duct.airflowM3h * FACTORS.M3H_TO_LS, 1)} L/s`;
+    }
+  } else if (state.tab === 'pressure') {
+    root.innerHTML = renderPressureResultsHtml(state);
+    const fLbl = document.querySelector('[data-label="pressure.fanEfficiency"]');
+    if (fLbl) fLbl.textContent = `${fmt(state.pressure.fanEfficiency * 100, 0)}%`;
+    const sLbl = document.querySelector('[data-label="pressure.safetyPct"]');
+    if (sLbl) sLbl.textContent = `${state.pressure.safetyPct}%`;
+    const qLbl = document.querySelector('[data-label="pressure.airflowM3h"]');
+    if (qLbl) {
+      qLbl.textContent = state.unitSystem === 'IP'
+        ? `${fmt(state.pressure.airflowM3h, 0)} m³/h`
+        : `${fmt(state.pressure.airflowM3h * FACTORS.M3H_TO_LS, 1)} L/s`;
+    }
+  } else if (state.tab === 'vent') {
+    root.innerHTML = renderVentResultsHtml(state);
+    const aLbl = document.querySelector('[data-label="vent.ach"]');
+    if (aLbl) aLbl.textContent = `${state.vent.ach} /h`;
+    const nLbl = document.querySelector('[data-label="vent.fanN2"]');
+    if (nLbl) nLbl.textContent = `${state.vent.fanN2} RPM`;
+  }
+}
+
+function renderNavBadge() {
+  const badge = document.querySelector('.nav-badge');
+  const navProj = document.querySelector('[data-nav="projects"]');
+  if (!navProj) return;
+  if (state.entries.length === 0) {
+    badge?.remove();
+    return;
+  }
+  if (badge) {
+    badge.textContent = state.entries.length;
+  } else {
+    const span = document.createElement('span');
+    span.className = 'nav-badge';
+    span.textContent = state.entries.length;
+    navProj.appendChild(span);
+  }
+}
+
+function renderApp() {
+  applyTheme();
+  const app = document.getElementById('app');
+
+  let viewHtml = '';
+  if (state.tab === 'cooling') viewHtml = renderCoolingView(state);
+  else if (state.tab === 'duct') viewHtml = renderDuctView(state);
+  else if (state.tab === 'pressure') viewHtml = renderPressureView(state);
+  else if (state.tab === 'vent') viewHtml = renderVentView(state);
+  else viewHtml = renderProjectsView(state);
+
+  const tabs = [
+    { id: 'cooling', label: 'Tải lạnh', icon: icons.snow },
+    { id: 'duct', label: 'Ống gió', icon: icons.duct },
+    { id: 'pressure', label: 'Tổn thất', icon: icons.gauge },
+    { id: 'vent', label: 'Gió tươi', icon: icons.wind },
+    { id: 'projects', label: 'Hồ sơ', icon: icons.folder, badge: state.entries.length },
+  ];
+
+  app.innerHTML = `
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="topbar-inner">
+          <div class="brand">
+            <img src="/icon.svg" alt="AirSpec HVAC" class="brand-mark" />
+            <div class="brand-text">
+              <span class="brand-title">AirSpec HVAC</span>
+              <span class="brand-sub">TCVN 5687 · ASHRAE</span>
+            </div>
+          </div>
+          <div class="topbar-actions">
+            <div class="unit-toggle" role="group" aria-label="Hệ đơn vị">
+              <button type="button" class="unit-btn ${state.unitSystem === 'SI' ? 'active' : ''}" data-unit-sys="SI">SI</button>
+              <button type="button" class="unit-btn ${state.unitSystem === 'IP' ? 'active' : ''}" data-unit-sys="IP">IP</button>
+            </div>
+            <button type="button" class="icon-btn" data-action="toggle-theme" aria-label="Đổi giao diện sáng/tối">
+              ${(state.theme === 'dark' ? icons.sun : icons.moon).replace('<svg', '<svg width="17" height="17"')}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="main-content">${viewHtml}</main>
+
+      <nav class="bottom-nav" aria-label="Điều hướng chính">
+        <div class="bottom-nav-inner">
+          ${tabs.map((t) => `
+            <button type="button" class="nav-item ${state.tab === t.id ? 'active' : ''}" data-nav="${t.id}">
+              ${t.icon}
+              <span>${t.label}</span>
+              ${t.badge ? `<span class="nav-badge">${t.badge}</span>` : ''}
+            </button>
+          `).join('')}
+        </div>
+      </nav>
+    </div>
+  `;
+}
+
+function addEntry(entry) {
+  state.entries.unshift({
+    id: `ent_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    createdAt: new Date().toISOString(),
+    ...entry,
+  });
+  saveState(state);
+  renderNavBadge();
+  showToast('Đã lưu vào hồ sơ dự án');
+}
+
+function exportCsv() {
+  const header = ['STT', 'Hạng mục', 'Loại', 'Tóm tắt kỹ thuật', 'Chi tiết', 'Thời gian'];
+  const rows = state.entries.map((e, idx) => [
+    idx + 1,
+    e.name,
+    e.type.toUpperCase(),
+    e.summary,
+    e.detail || '',
+    new Date(e.createdAt).toLocaleString('vi-VN'),
+  ]);
+  const csv = '\uFEFF' + [header, ...rows]
+    .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
+    .join('\r\n');
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const slug = (state.projectName || 'hvac-boq').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40);
+  a.href = url;
+  a.download = `${slug || 'hvac'}-boq.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast('Đã tải xuống file CSV (Excel)');
+}
+
+function copyJson() {
+  const payload = {
+    source: 'AirSpec HVAC Mobile PWA',
+    projectName: state.projectName,
+    unitSystem: state.unitSystem,
+    exportedAt: new Date().toISOString(),
+    entries: state.entries,
+  };
+  navigator.clipboard?.writeText(JSON.stringify(payload, null, 2))
+    .then(() => showToast('Đã sao chép JSON vào clipboard'))
+    .catch(() => showToast('Trình duyệt không cho phép sao chép'));
+}
+
+// ==================== Event Delegation ====================
+
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('button, tr[data-pick-duct-w]');
+  if (!btn) return;
+
+  // Navigation
+  if (btn.dataset.nav) {
+    state.tab = btn.dataset.nav;
+    saveState(state);
+    renderApp();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    return;
+  }
+
+  // Unit system
+  if (btn.dataset.unitSys) {
+    state.unitSystem = btn.dataset.unitSys;
+    saveState(state);
+    renderApp();
+    showToast(state.unitSystem === 'SI' ? 'Chuyển sang hệ SI (kW, m³/h, mm, Pa)' : 'Chuyển sang hệ Imperial (BTU/h, CFM, in, inWG)');
+    return;
+  }
+
+  // Space preset chip (Cooling Load)
+  if (btn.dataset.presetSpace) {
+    const preset = SPACE_PRESETS.find((p) => p.id === btn.dataset.presetSpace);
+    if (preset) {
+      state.cooling.spaceType = preset.id;
+      state.cooling.lightingWm2 = preset.lightingWm2;
+      state.cooling.equipmentWm2 = preset.equipmentWm2;
+      state.cooling.indoorDB = preset.indoorTempC;
+      state.cooling.indoorRH = preset.indoorRH;
+      state.cooling.deltaTSupplyC = preset.deltaTSupplyC;
+      state.cooling.occupants = Math.max(1, Math.round(state.cooling.area / preset.m2PerPerson));
+      saveState(state);
+      renderApp();
+    }
+    return;
+  }
+
+  // Duct shape toggle
+  if (btn.dataset.setDuctShape) {
+    state.duct.shape = btn.dataset.setDuctShape;
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  // Pick alternative rectangular duct -> apply to pressure drop!
+  if (btn.dataset.pickDuctW && btn.dataset.pickDuctH) {
+    const w = Number(btn.dataset.pickDuctW);
+    const h = Number(btn.dataset.pickDuctH);
+    state.pressure.shape = 'rect';
+    state.pressure.widthMm = w;
+    state.pressure.heightMm = h;
+    state.pressure.airflowM3h = Math.round(state.duct.airflowM3h);
+    saveState(state);
+    showToast(`Đã gán ống ${w}×${h} mm cho tab Tổn thất`);
+    return;
+  }
+
+  // Pressure shape toggle
+  if (btn.dataset.setPShape) {
+    state.pressure.shape = btn.dataset.setPShape;
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  // Fitting steppers & delete
+  if (btn.dataset.fitInc) {
+    const item = state.pressure.items.find((x) => x.id === btn.dataset.fitInc);
+    if (item) {
+      item.qty += 1;
+      saveState(state);
+      renderApp();
+    }
+    return;
+  }
+  if (btn.dataset.fitDec) {
+    const item = state.pressure.items.find((x) => x.id === btn.dataset.fitDec);
+    if (item) {
+      item.qty = Math.max(1, item.qty - 1);
+      saveState(state);
+      renderApp();
+    }
+    return;
+  }
+  if (btn.dataset.fitDel) {
+    state.pressure.items = state.pressure.items.filter((x) => x.id !== btn.dataset.fitDel);
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  // Delete saved project entry
+  if (btn.dataset.delEntry) {
+    state.entries = state.entries.filter((x) => x.id !== btn.dataset.delEntry);
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  // Actions
+  const action = btn.dataset.action;
+  if (!action) return;
+
+  if (action === 'toggle-theme') {
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    saveState(state);
+    renderApp();
+  } else if (action === 'add-fitting') {
+    const fid = state.pressure.addFittingId;
+    const existing = state.pressure.items.find((x) => x.fittingId === fid);
+    if (existing) existing.qty += 1;
+    else state.pressure.items.push({ id: `fit_${Date.now()}`, fittingId: fid, qty: 1 });
+    saveState(state);
+    renderApp();
+  } else if (action === 'send-to-duct') {
+    const res = calculateCoolingLoad(state.cooling);
+    state.duct.airflowM3h = Math.max(100, Math.round(res.supplyAirM3h / 50) * 50);
+    state.duct.runName = `Ống cấp — ${state.cooling.roomName || 'Zone'}`;
+    state.tab = 'duct';
+    saveState(state);
+    renderApp();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    showToast('Đã chuyển lưu lượng gió sang tab Ống gió');
+  } else if (action === 'send-to-pressure') {
+    const res = sizeDuct(state.duct);
+    state.pressure.airflowM3h = Math.round(state.duct.airflowM3h);
+    state.pressure.shape = res.active.shape;
+    if (res.active.shape === 'rect') {
+      state.pressure.widthMm = res.active.widthMm;
+      state.pressure.heightMm = res.active.heightMm;
+    } else {
+      state.pressure.diameterMm = res.active.diameterMm;
+    }
+    state.pressure.lengthM = Math.max(5, state.duct.ductLengthM || 20);
+    state.pressure.runName = state.duct.runName;
+    state.tab = 'pressure';
+    saveState(state);
+    renderApp();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    showToast('Đã chuyển kích thước ống sang tab Tổn thất');
+  } else if (action === 'vent-to-duct') {
+    const res = calculateVentilation(state.vent);
+    state.duct.airflowM3h = Math.max(100, Math.round(res.designFlowM3h / 50) * 50);
+    state.duct.runName = `Gió tươi / Hút — ${state.vent.roomName || 'Zone'}`;
+    state.tab = 'duct';
+    saveState(state);
+    renderApp();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    showToast('Đã chuyển lưu lượng thông gió sang tab Ống gió');
+  } else if (action === 'save-cooling') {
+    const res = calculateCoolingLoad(state.cooling);
+    addEntry({
+      type: 'cooling',
+      name: state.cooling.roomName || 'Phòng mới',
+      summary: `${fmt(res.totalKw, 2)} kW | ${fmt(res.btuh, 0)} BTU/h | ${fmt(res.rt, 2)} RT | ${fmt(res.supplyAirM3h, 0)} m³/h`,
+      detail: `${fmt(res.area, 0)} m² · ${res.recommendation.units}`,
+      metrics: {
+        totalKw: res.totalKw,
+        btuh: res.btuh,
+        rt: res.rt,
+        supplyAirM3h: res.supplyAirM3h,
+        freshAirM3h: res.freshAirM3h,
+        shr: res.shr,
+      },
+    });
+  } else if (action === 'save-duct') {
+    const res = sizeDuct(state.duct);
+    const a = res.active;
+    const sizeText = a.shape === 'round' ? `Ø${a.diameterMm} mm` : `${a.widthMm}×${a.heightMm} mm`;
+    addEntry({
+      type: 'duct',
+      name: state.duct.runName || 'Tuyến ống mới',
+      summary: `${sizeText} · ${fmt(res.airflowM3h, 0)} m³/h · ${fmt(a.velocityMs, 2)} m/s · ${fmt(a.frictionPaPerM, 2)} Pa/m`,
+      detail: `Tôn dày ${a.thicknessMm} mm · L=${state.duct.ductLengthM}m (${res.sectionCount1180} đốt 1180mm) · ${fmt(res.totalSheetAreaM2, 1)} m² / ${fmt(res.totalWeightKg, 1)} kg`,
+      metrics: {
+        sizeText,
+        airflowM3h: res.airflowM3h,
+        velocityMs: a.velocityMs,
+        frictionPaPerM: a.frictionPaPerM,
+        lengthM: state.duct.ductLengthM,
+        sheetAreaM2: res.totalSheetAreaM2,
+        weightKg: res.totalWeightKg,
+        sectionCount1180: res.sectionCount1180,
+      },
+    });
+  } else if (action === 'save-pressure') {
+    const res = calculatePressureDrop(state.pressure);
+    addEntry({
+      type: 'pressure',
+      name: state.pressure.runName || 'Nhánh bất lợi nhất',
+      summary: `ESP ${fmt(res.designTotalPa, 1)} Pa (${fmt(res.designTotalPa * FACTORS.PA_TO_INWG, 3)} inWG) · Motor ${fmt(res.motorInputKw, 2)} kW`,
+      detail: `Lưu lượng ${fmt(state.pressure.airflowM3h, 0)} m³/h · ${state.pressure.items.length} loại phụ kiện`,
+      metrics: {
+        designTotalPa: res.designTotalPa,
+        motorInputKw: res.motorInputKw,
+        shaftPowerKw: res.shaftPowerKw,
+      },
+    });
+  } else if (action === 'save-vent') {
+    const res = calculateVentilation(state.vent);
+    addEntry({
+      type: 'vent',
+      name: state.vent.roomName || 'Khu vực thông gió',
+      summary: `${fmt(res.designFlowM3h, 0)} m³/h (${fmt(res.designFlowLs, 1)} L/s) · ACH ${fmt(res.effectiveAch, 1)}`,
+      detail: `${res.diffuser.qty} × ${res.diffuser.preset.label} (cổ ${res.diffuser.neckSideMm}×${res.diffuser.neckSideMm} mm)`,
+      metrics: {
+        designFlowM3h: res.designFlowM3h,
+        designFlowLs: res.designFlowLs,
+        effectiveAch: res.effectiveAch,
+        diffuserQty: res.diffuser.qty,
+        neckSideMm: res.diffuser.neckSideMm,
+      },
+    });
+  } else if (action === 'export-csv') {
+    exportCsv();
+  } else if (action === 'print-report') {
+    window.print();
+  } else if (action === 'copy-json') {
+    copyJson();
+  } else if (action === 'clear-entries') {
+    if (confirm('Xóa toàn bộ hạng mục đã lưu trong hồ sơ?')) {
+      state.entries = [];
+      saveState(state);
+      renderApp();
+      showToast('Đã xóa sạch hồ sơ');
+    }
+  }
+});
+
+// Live binding for inputs & sliders without losing focus
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  const path = el.dataset.bind;
+  if (!path) return;
+  if (el.tagName === 'SELECT') return; // Handled on change
+
+  let val;
+  if (el.type === 'number' || el.type === 'range') {
+    val = el.dataset.unit ? convertInputToSI(el.dataset.unit, el.value) : Number(el.value);
+    if (!Number.isFinite(val)) return;
+  } else {
+    val = el.value;
+  }
+
+  setNested(state, path, val);
+  saveState(state);
+
+  // Sync paired slider <-> number input on duct airflow
+  if (path === 'duct.airflowM3h') {
+    const numStr = state.unitSystem === 'IP' ? String(Math.round(val * FACTORS.M3H_TO_CFM)) : String(Math.round(val));
+    document.querySelectorAll('[data-bind="duct.airflowM3h"]').forEach((peer) => {
+      if (peer !== el) peer.value = numStr;
+    });
+  }
+
+  updateLiveResultsOnly();
+});
+
+document.addEventListener('change', (e) => {
+  const el = e.target;
+  const path = el.dataset.bind;
+  if (!path || el.tagName !== 'SELECT') return;
+
+  setNested(state, path, el.value);
+
+  if (el.dataset.actionChange === 'climate') {
+    const z = CLIMATE_ZONES_VN[el.value];
+    if (z) {
+      state.cooling.outdoorDB = z.outdoorDB;
+      state.cooling.outdoorRH = z.outdoorRH;
+    }
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  if (el.dataset.actionChange === 'ductSystem') {
+    const t = DUCT_SYSTEM_TARGETS[el.value];
+    if (t) {
+      state.duct.targetFrictionPaM = t.frictionPaM;
+      state.duct.targetVelocityMs = t.maxVelMs * 0.85;
+    }
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  if (el.dataset.actionChange === 'ventSpace') {
+    const s = VENTILATION_SPACES.find((x) => x.id === el.value);
+    if (s) {
+      state.vent.ach = s.achRec;
+    }
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  if (el.dataset.actionChange === 'rerender') {
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  saveState(state);
+  updateLiveResultsOnly();
+});
+
+// Initial render
+renderApp();
+
+// Register offline Service Worker in production builds
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}

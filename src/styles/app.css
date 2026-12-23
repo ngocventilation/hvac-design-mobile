@@ -330,14 +330,21 @@ button {
 }
 
 .bottom-nav-inner {
-  max-width: 640px;
+  max-width: 680px;
   margin: 0 auto;
   height: var(--bottomnav-h);
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.bottom-nav-inner::-webkit-scrollbar {
+  display: none;
 }
 
 .nav-item {
+  flex: 1 0 58px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -350,6 +357,7 @@ button {
   position: relative;
   transition: color 0.15s ease;
   white-space: nowrap;
+  padding: 0 3px;
 }
 
 .nav-item svg {

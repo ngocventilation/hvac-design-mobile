@@ -13,6 +13,7 @@ import { calculatePressureDrop } from '../src/calc/pressureDrop.js';
 import { FACTORS, cToF, fToC } from '../src/calc/units.js';
 import { calculateAffinityLaws, calculateVentilation } from '../src/calc/ventilation.js';
 import { calculateAirProperties } from '../src/calc/psychrometrics.js';
+import { calculateVrvSelection, pickModelByCapacity } from '../src/calc/daikinVrv.js';
 
 test('Unit conversions SI <-> Imperial are accurate', () => {
   assert.ok(Math.abs(1 * FACTORS.KW_TO_RT - 0.284345) < 1e-4);
@@ -145,4 +146,25 @@ test('Psychrometric air properties match ASHRAE standard sea-level values and ro
   // Round-trip via DB + DP
   const byDp = calculateAirProperties({ mode: 'dp', dbC: 24, dpC: byRh.dpC, pressureKpa: 101.325 });
   assert.ok(Math.abs(byDp.rhPct - 55) < 0.5, `Expected RH ~55%, got ${byDp.rhPct}`);
+});
+
+test('Daikin VRV FCU selector picks right model and sizes flex duct & diffuser', () => {
+  const m = pickModelByCapacity('FXSQ', 7.5);
+  assert.equal(m.model, 'FXSQ80PAVE');
+
+  const res = calculateVrvSelection({
+    seriesId: 'FXSQ',
+    modelId: 'FXSQ80PAVE',
+    fanSpeed: 'hi',
+    branchCount: 3,
+    flexLenM: 2.5,
+    diffuserType: 'sag',
+  });
+  // 23.0 m³/min = 383.3 L/s = 1380 m³/h
+  assert.ok(Math.abs(res.airflowLs - 383.33) < 0.5, `Got ${res.airflowLs} L/s`);
+  assert.ok(Math.abs(res.airflowM3h - 1380) < 1e-6);
+  assert.ok(res.flexDiaMm >= 150 && res.flexDiaMm <= 250, `Got Ø${res.flexDiaMm}`);
+  assert.ok(res.flexVelMs > 1.5 && res.flexVelMs < 4.5, `Got v=${res.flexVelMs}`);
+  assert.equal(res.totalFlexM, 7.5);
+  assert.ok(res.diffuser.sizeText.includes('mm'));
 });

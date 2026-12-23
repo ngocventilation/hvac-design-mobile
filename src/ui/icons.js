@@ -21,4 +21,5 @@ export const icons = {
   arrowRight: base('<path d="M5 12h14M13 6l6 6-6 6"/>'),
   check: base('<path d="M20 6 9 17l-5-5"/>'),
   thermo: base('<path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/>'),
+  unit: base('<rect x="3" y="5" width="18" height="10" rx="2"/><path d="M7 19h10M9 15v4M15 15v4M7 10h6M16 10h1"/>'),
 };

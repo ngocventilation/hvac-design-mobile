@@ -8,6 +8,7 @@ import { DUCT_SYSTEM_TARGETS, sizeDuct } from './calc/ductSizing.js';
 import { calculatePressureDrop } from './calc/pressureDrop.js';
 import { VENTILATION_SPACES, calculateVentilation } from './calc/ventilation.js';
 import { AIR_STATE_PRESETS, calculateAirProperties } from './calc/psychrometrics.js';
+import { calculateVrvSelection, pickModelByCapacity } from './calc/daikinVrv.js';
 import { FACTORS, cToF, fmt } from './calc/units.js';
 import { loadState, saveState } from './state/store.js';
 import { icons } from './ui/icons.js';
@@ -16,6 +17,7 @@ import { renderDuctResultsHtml, renderDuctView } from './views/ductView.js';
 import { renderPressureResultsHtml, renderPressureView } from './views/pressureView.js';
 import { renderVentResultsHtml, renderVentView } from './views/ventView.js';
 import { renderAirResultsHtml, renderAirView } from './views/airView.js';
+import { renderVrvResultsHtml, renderVrvView } from './views/vrvView.js';
 import { renderProjectsView } from './views/projectsView.js';
 
 const state = loadState();
@@ -118,6 +120,10 @@ function updateLiveResultsOnly() {
     if (wbLbl) wbLbl.textContent = `${state.unitSystem === 'IP' ? fmt(cToF(state.air.wbC), 1) : fmt(state.air.wbC, 1)} ${tUnit}`;
     const dpLbl = document.querySelector('[data-label="air.dpC"]');
     if (dpLbl) dpLbl.textContent = `${state.unitSystem === 'IP' ? fmt(cToF(state.air.dpC), 1) : fmt(state.air.dpC, 1)} ${tUnit}`;
+  } else if (state.tab === 'vrv') {
+    root.innerHTML = renderVrvResultsHtml(state);
+    const tLbl = document.querySelector('[data-label="vrv.targetKw"]');
+    if (tLbl) tLbl.textContent = `${fmt(state.vrv.targetKw, 1)} kW (${fmt(state.vrv.targetKw * 3412.14, 0)} BTU/h)`;
   }
 }
 
@@ -322,6 +328,29 @@ document.addEventListener('click', (e) => {
     return;
   }
 
+  // Daikin VRV series switch
+  if (btn.dataset.setVrvSeries) {
+    const newSeries = btn.dataset.setVrvSeries;
+    const picked = pickModelByCapacity(newSeries, state.vrv.targetKw);
+    state.vrv.seriesId = newSeries;
+    state.vrv.modelId = picked.id;
+    state.vrv.branchCount = picked.flexBranches;
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  // Pick specific Daikin VRV model from table
+  if (btn.dataset.pickVrvModel) {
+    state.vrv.modelId = btn.dataset.pickVrvModel;
+    const calc = calculateVrvSelection(state.vrv);
+    state.vrv.targetKw = calc.unit.kw;
+    state.vrv.branchCount = calc.unit.flexBranches;
+    saveState(state);
+    renderApp();
+    return;
+  }
+
   // Duct shape toggle
   if (btn.dataset.setDuctShape) {
     state.duct.shape = btn.dataset.setDuctShape;
@@ -455,14 +484,16 @@ document.addEventListener('click', (e) => {
     const res = sizeDuct(state.duct);
     const a = res.active;
     const sizeText = a.shape === 'round' ? `Ø${a.diameterMm} mm` : `${a.widthMm}×${a.heightMm} mm`;
+    const flowLs = res.airflowM3h * FACTORS.M3H_TO_LS;
     addEntry({
       type: 'duct',
       name: state.duct.runName || 'Tuyến ống mới',
-      summary: `${sizeText} · ${fmt(res.airflowM3h, 0)} m³/h · ${fmt(a.velocityMs, 2)} m/s · ${fmt(a.frictionPaPerM, 2)} Pa/m`,
+      summary: `${sizeText} · ${fmt(flowLs, 0)} L/s (${fmt(res.airflowM3h, 0)} m³/h) · ${fmt(a.velocityMs, 2)} m/s · ${fmt(a.frictionPaPerM, 2)} Pa/m`,
       detail: `Tôn dày ${a.thicknessMm} mm · L=${state.duct.ductLengthM}m (${res.sectionCount1180} đốt 1180mm) · ${fmt(res.totalSheetAreaM2, 1)} m² / ${fmt(res.totalWeightKg, 1)} kg`,
       metrics: {
         sizeText,
         airflowM3h: res.airflowM3h,
+        airflowLs: flowLs,
         velocityMs: a.velocityMs,
         frictionPaPerM: a.frictionPaPerM,
         lengthM: state.duct.ductLengthM,
@@ -471,6 +502,37 @@ document.addEventListener('click', (e) => {
         sectionCount1180: res.sectionCount1180,
       },
     });
+  } else if (action === 'save-vrv') {
+    const res = calculateVrvSelection(state.vrv);
+    const u = res.unit;
+    const isCassette = u.series === 'FXFQ';
+    addEntry({
+      type: 'vrv',
+      name: `${state.vrv.tag || 'FCU'} — ${u.model}`,
+      summary: `${fmt(u.kw, 1)} kW (${u.hp} HP) | ${fmt(res.airflowLs, 0)} L/s (${fmt(res.airflowM3h, 0)} m³/h)`,
+      detail: isCassette
+        ? `Cassette 4 hướng · Ống đồng ${u.pipe}`
+        : `${res.branchCount} × Ống mềm Ø${res.flexDiaMm} mm (tổng ${fmt(res.totalFlexM, 1)} m) · ${res.diffuser.label} cổ ${res.diffuser.sizeText} · Ống đồng ${u.pipe}`,
+      metrics: {
+        model: u.model,
+        kw: u.kw,
+        hp: u.hp,
+        airflowLs: res.airflowLs,
+        airflowM3h: res.airflowM3h,
+        branchCount: res.branchCount,
+        flexDiaMm: res.flexDiaMm,
+        totalFlexM: res.totalFlexM,
+      },
+    });
+  } else if (action === 'vrv-to-duct') {
+    const res = calculateVrvSelection(state.vrv);
+    state.duct.airflowM3h = Math.max(100, Math.round(res.airflowM3h / 36) * 36); // neat multiple of 10 L/s
+    state.duct.runName = `Ống chính ${res.unit.model} (${state.vrv.tag || 'FCU'})`;
+    state.tab = 'duct';
+    saveState(state);
+    renderApp();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    showToast(`Đã chuyển ${fmt(res.airflowLs, 0)} L/s sang tab Ống gió`);
   } else if (action === 'save-pressure') {
     const res = calculatePressureDrop(state.pressure);
     addEntry({
@@ -531,11 +593,27 @@ document.addEventListener('input', (e) => {
   }
 
   setNested(state, path, val);
+
+  // Auto-pick Daikin VRV model when user drags capacity slider/input
+  if (path === 'vrv.targetKw') {
+    const picked = pickModelByCapacity(state.vrv.seriesId, val);
+    state.vrv.modelId = picked.id;
+    state.vrv.branchCount = picked.flexBranches;
+    document.querySelectorAll('[data-bind="vrv.branchCount"]').forEach((inp) => {
+      inp.value = String(picked.flexBranches);
+    });
+    document.querySelectorAll('[data-bind="vrv.targetKw"]').forEach((peer) => {
+      if (peer !== el) peer.value = String(val);
+    });
+  }
+
   saveState(state);
 
   // Sync paired slider <-> number input on duct airflow
   if (path === 'duct.airflowM3h') {
-    const numStr = state.unitSystem === 'IP' ? String(Math.round(val * FACTORS.M3H_TO_CFM)) : String(Math.round(val));
+    const numStr = state.unitSystem === 'IP'
+      ? String(Math.round(val * FACTORS.M3H_TO_CFM))
+      : String(Math.round(val * FACTORS.M3H_TO_LS));
     document.querySelectorAll('[data-bind="duct.airflowM3h"]').forEach((peer) => {
       if (peer !== el) peer.value = numStr;
     });

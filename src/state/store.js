@@ -80,6 +80,17 @@ export function createDefaultState() {
       dpC: 14.4,
       pressureKpa: 101.325,
     },
+    vrv: {
+      tag: 'FCU-01 Phòng làm việc',
+      seriesId: 'FXSQ',
+      modelId: 'FXSQ80PAVE',
+      targetKw: 7.5,
+      fanSpeed: 'hi',
+      branchCount: 3,
+      flexLenM: 2.5,
+      maxFlexVelMs: 3.8,
+      diffuserType: 'sag',
+    },
     projectName: 'Dự án Văn phòng ABC',
     entries: [],
   };
@@ -99,6 +110,7 @@ export function loadState() {
       pressure: { ...def.pressure, ...(saved.pressure || {}), items: saved.pressure?.items ?? def.pressure.items },
       vent: { ...def.vent, ...(saved.vent || {}) },
       air: { ...def.air, ...(saved.air || {}) },
+      vrv: { ...def.vrv, ...(saved.vrv || {}) },
       entries: Array.isArray(saved.entries) ? saved.entries : [],
     };
   } catch {

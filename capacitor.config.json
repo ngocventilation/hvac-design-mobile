@@ -1,0 +1,13 @@
+{
+  "appId": "com.ngocventilation.airspec",
+  "appName": "AirSpec HVAC",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#F2F5F7"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 0
+    }
+  }
+}

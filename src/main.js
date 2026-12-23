@@ -145,7 +145,7 @@ function renderApp() {
       <header class="topbar">
         <div class="topbar-inner">
           <div class="brand">
-            <img src="/icon.svg" alt="AirSpec HVAC" class="brand-mark" />
+            <img src="./icon.svg" alt="AirSpec HVAC" class="brand-mark" />
             <div class="brand-text">
               <span class="brand-title">AirSpec HVAC</span>
               <span class="brand-sub">TCVN 5687 · ASHRAE</span>
@@ -546,9 +546,10 @@ document.addEventListener('change', (e) => {
 // Initial render
 renderApp();
 
-// Register offline Service Worker in production builds
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// Register offline Service Worker in production web builds (skip inside Capacitor native shell)
+const isNativeApp = Boolean(window.Capacitor?.isNativePlatform?.());
+if ('serviceWorker' in navigator && import.meta.env.PROD && !isNativeApp) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
 }

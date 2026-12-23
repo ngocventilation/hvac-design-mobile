@@ -10,6 +10,11 @@
     "test": "node --test"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.2",
     "vite": "^8.4.5"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1"
   }
 }

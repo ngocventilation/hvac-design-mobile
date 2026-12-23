@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AirSpec HVAC</string>
+    <string name="title_activity_main">AirSpec HVAC</string>
+    <string name="package_name">com.ngocventilation.airspec</string>
+    <string name="custom_url_scheme">com.ngocventilation.airspec</string>
+</resources>

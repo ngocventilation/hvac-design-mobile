@@ -23,6 +23,7 @@ const TYPE_META = {
   chiller: { label: 'Chiller', cls: 'vent' },
   pump: { label: 'Bơm nước', cls: 'duct' },
   outlet: { label: 'Miệng gió', cls: 'air' },
+  ahuPau: { label: 'AHU / PAU', cls: 'cooling' },
 };
 
 export function renderProjectsView(state) {

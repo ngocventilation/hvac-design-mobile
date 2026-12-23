@@ -19,6 +19,7 @@ import { flowLsFromCoolingKw, sizeChillerPipe } from '../src/calc/chillerPipe.js
 import { convertCategoryValue } from '../src/calc/converter.js';
 import { calculatePumpSizing } from '../src/calc/chillerPump.js';
 import { calculateAirOutlet } from '../src/calc/airOutlet.js';
+import { calculateAhuPau } from '../src/calc/ahuPau.js';
 
 test('Unit conversions SI <-> Imperial are accurate', () => {
   assert.ok(Math.abs(1 * FACTORS.KW_TO_RT - 0.284345) < 1e-4);
@@ -300,4 +301,46 @@ test('Air outlet selection computes neck sizes, throw, pressure drop, and NC noi
     slotCount: 2,
   });
   assert.ok(slot.sizeText.includes('2 khe'));
+});
+
+test('AHU / PAU psychrometric cycles compute cooling, condensate, mixing, and winter heating/humidification', () => {
+  // Summer AHU mixing (OA 34°C/60%, RA 25°C/50%, 8400/33000 m³/h)
+  const ahu = calculateAhuPau({
+    systemMode: 'ahu',
+    season: 'cooling',
+    oaDbC: 34, oaRh: 60,
+    raDbC: 25, raRh: 50,
+    freshFlowM3h: 8400, supplyFlowM3h: 33000,
+    roomSensibleKw: 110.5, roomLatentKw: 3.5,
+  });
+  assert.ok(ahu.totalLoadKw > 180 && ahu.totalLoadKw < 250, `Got ${ahu.totalLoadKw} kW`);
+  assert.ok(ahu.totalCondensateKgH > 50 && ahu.totalCondensateKgH < 160, `Got ${ahu.totalCondensateKgH} kg/h`);
+  assert.equal(ahu.states.length, 4); // OA, RA, MA, SA
+
+  // Summer PAU -> AHU cascade
+  const pauAhu = calculateAhuPau({
+    systemMode: 'pau_ahu',
+    season: 'cooling',
+    oaDbC: 35, oaRh: 65,
+    raDbC: 23, raRh: 50,
+    freshFlowM3h: 10000, supplyFlowM3h: 30000,
+    roomSensibleKw: 90.4, roomLatentKw: 0,
+    pauTargetDbC: 14, pauTargetMode: 'rh90',
+  });
+  assert.equal(pauAhu.equipment.length, 2);
+  assert.ok(pauAhu.totalLoadKw > 200 && pauAhu.totalLoadKw < 320, `Got ${pauAhu.totalLoadKw} kW`);
+
+  // Winter heating & humidification
+  const winter = calculateAhuPau({
+    systemMode: 'pau_ahu',
+    season: 'heating',
+    oaDbC: 10, oaRh: 80,
+    raDbC: 23, raRh: 50,
+    freshFlowM3h: 10000, supplyFlowM3h: 30000,
+    roomSensibleKw: 20.2, roomLatentKw: 0,
+    pauTargetDbC: 14, pauTargetMode: 'roomW',
+  });
+  assert.ok(winter.totalLoadKw > 40 && winter.totalLoadKw < 90, `Got heat ${winter.totalLoadKw} kW`);
+  assert.ok(winter.totalHumidifyKgH > 15 && winter.totalHumidifyKgH < 50, `Got hum ${winter.totalHumidifyKgH} kg/h`);
+  assert.equal(winter.states.length, 6); // OA, H, OSA, RA, MA, SA
 });

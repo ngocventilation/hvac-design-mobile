@@ -4,6 +4,7 @@ import {
   humidityRatioFromPw,
   satVaporPressurePa,
 } from '../calc/psychrometrics.js';
+import { renderAhuPauInputsHtml, renderAhuPauResultsHtml } from './ahuPauSection.js';
 import { FACTORS, cToF, fmt, formatTemp } from '../calc/units.js';
 import { icons } from '../ui/icons.js';
 
@@ -213,7 +214,32 @@ export function renderAirResultsHtml(state) {
 
 export function renderAirView(state) {
   const a = state.air;
+  const subTab = state.ahuPau?.subTab || 'point';
   const sys = state.unitSystem;
+
+  const subToggle = `
+    <div class="seg-control mb-12" style="margin-bottom:12px" role="tablist" aria-label="Chế độ tra không khí">
+      <button type="button" class="seg-btn ${subTab === 'point' ? 'active' : ''}" data-set-air-subtab="point">Tra 1 điểm</button>
+      <button type="button" class="seg-btn ${subTab === 'ahu' ? 'active' : ''}" data-set-air-subtab="ahu">Thiết kế AHU / PAU</button>
+    </div>
+  `;
+
+  if (subTab === 'ahu') {
+    return `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Đồ thị không khí · AHU / PAU</h1>
+          <p class="page-desc">Tính chu trình hòa trộn, làm lạnh, tách ẩm, sưởi &amp; tạo ẩm (ASHRAE I-d)</p>
+        </div>
+      </div>
+      ${subToggle}
+      <div class="calc-grid">
+        <div>${renderAhuPauInputsHtml(state)}</div>
+        <div class="sticky-col" data-role="results">${renderAhuPauResultsHtml(state)}</div>
+      </div>
+    `;
+  }
+
   const dbVal = sys === 'IP' ? +cToF(a.dbC).toFixed(1) : a.dbC;
   const wbVal = sys === 'IP' ? +cToF(a.wbC).toFixed(1) : a.wbC;
   const dpVal = sys === 'IP' ? +cToF(a.dpC).toFixed(1) : a.dpC;
@@ -226,7 +252,7 @@ export function renderAirView(state) {
         <p class="page-desc">Giản đồ I-d / Psychrometrics (DB, WB, DP, RH, W, Enthalpy, ρ) chuẩn ASHRAE</p>
       </div>
     </div>
-
+    ${subToggle}
     <div class="calc-grid">
       <div>
         <div class="card">

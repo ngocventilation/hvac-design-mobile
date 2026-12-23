@@ -154,6 +154,24 @@ export function createDefaultState() {
       targetVelMs: 2.5,
       slotCount: 0,
     },
+    ahuPau: {
+      subTab: 'point', // 'point' | 'ahu'
+      name: 'PAU → AHU Tầng 3',
+      systemMode: 'pau_ahu', // 'ahu' | 'pau' | 'pau_ahu'
+      season: 'cooling', // 'cooling' | 'heating'
+      oaDbC: 35,
+      oaRh: 65,
+      raDbC: 23,
+      raRh: 50,
+      freshFlowM3h: 10000,
+      supplyFlowM3h: 30000,
+      roomSensibleKw: 90.4,
+      roomLatentKw: 0,
+      pauTargetDbC: 14,
+      pauTargetMode: 'rh90',
+      waterDeltaTC: 5,
+      pressureKpa: 101.325,
+    },
     projectName: 'Dự án Văn phòng ABC',
     entries: [],
   };
@@ -179,6 +197,7 @@ export function loadState() {
       converter: { ...def.converter, ...(saved.converter || {}) },
       pump: { ...def.pump, ...(saved.pump || {}) },
       outlet: { ...def.outlet, ...(saved.outlet || {}) },
+      ahuPau: { ...def.ahuPau, ...(saved.ahuPau || {}) },
       entries: Array.isArray(saved.entries) ? saved.entries : [],
     };
   } catch {

@@ -14,6 +14,7 @@ import { CHILLER_PRESETS, sizeChillerPipe } from './calc/chillerPipe.js';
 import { CONVERTER_CATEGORIES } from './calc/converter.js';
 import { PUMP_LOOP_PRESETS, calculatePumpSizing } from './calc/chillerPump.js';
 import { OUTLET_TYPES, calculateAirOutlet } from './calc/airOutlet.js';
+import { AHU_PAU_PRESETS, calculateAhuPau } from './calc/ahuPau.js';
 import { FACTORS, cToF, fmt } from './calc/units.js';
 import { loadState, saveState } from './state/store.js';
 import { icons } from './ui/icons.js';
@@ -22,6 +23,7 @@ import { renderDuctResultsHtml, renderDuctView } from './views/ductView.js';
 import { renderPressureResultsHtml, renderPressureView } from './views/pressureView.js';
 import { renderVentResultsHtml, renderVentView } from './views/ventView.js';
 import { renderAirResultsHtml, renderAirView } from './views/airView.js';
+import { renderAhuPauResultsHtml } from './views/ahuPauSection.js';
 import { renderVrvResultsHtml, renderVrvView } from './views/vrvView.js';
 import { renderFanElecResultsHtml, renderFanElecView } from './views/fanElecView.js';
 import { renderChillerResultsHtml, renderChillerView } from './views/chillerView.js';
@@ -70,6 +72,9 @@ function convertInputToSI(unitType, rawVal) {
 
   if (unitType === 'airflow_ls') {
     return state.unitSystem === 'IP' ? n * FACTORS.CFM_TO_M3H : n * FACTORS.LS_TO_M3H;
+  }
+  if (unitType === 'airflow_ls_always') {
+    return n * FACTORS.LS_TO_M3H;
   }
 
   if (state.unitSystem !== 'IP') return n;
@@ -121,6 +126,14 @@ function updateLiveResultsOnly() {
     const nLbl = document.querySelector('[data-label="vent.fanN2"]');
     if (nLbl) nLbl.textContent = `${state.vent.fanN2} RPM`;
   } else if (state.tab === 'air') {
+    if (state.ahuPau?.subTab === 'ahu') {
+      root.innerHTML = renderAhuPauResultsHtml(state);
+      const fLbl = document.querySelector('[data-label="ahuPau.freshFlowM3h"]');
+      if (fLbl) fLbl.textContent = `${fmt(state.ahuPau.freshFlowM3h, 0)} m³/h`;
+      const sLbl = document.querySelector('[data-label="ahuPau.supplyFlowM3h"]');
+      if (sLbl) sLbl.textContent = `${fmt(state.ahuPau.supplyFlowM3h, 0)} m³/h`;
+      return;
+    }
     root.innerHTML = renderAirResultsHtml(state);
     const tUnit = state.unitSystem === 'IP' ? '°F' : '°C';
     const dbLbl = document.querySelector('[data-label="air.dbC"]');
@@ -338,6 +351,38 @@ document.addEventListener('click', (e) => {
       saveState(state);
       renderApp();
     }
+    return;
+  }
+
+  // Air sub-tab toggle (Tra 1 điểm | Thiết kế AHU / PAU)
+  if (btn.dataset.setAirSubtab) {
+    state.ahuPau.subTab = btn.dataset.setAirSubtab;
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  // AHU / PAU preset chip
+  if (btn.dataset.presetAhu) {
+    const pr = AHU_PAU_PRESETS.find((p) => p.id === btn.dataset.presetAhu);
+    if (pr) {
+      state.ahuPau = {
+        ...state.ahuPau,
+        ...pr,
+        name: pr.label,
+        subTab: 'ahu',
+      };
+      saveState(state);
+      renderApp();
+    }
+    return;
+  }
+
+  // AHU / PAU system mode toggle (ahu | pau | pau_ahu)
+  if (btn.dataset.setAhuSys) {
+    state.ahuPau.systemMode = btn.dataset.setAhuSys;
+    saveState(state);
+    renderApp();
     return;
   }
 
@@ -774,6 +819,23 @@ document.addEventListener('click', (e) => {
         flowLs: res.flowLs,
         ncEstimate: res.ncEstimate,
         pressureDropPa: res.pressureDropPa,
+      },
+    });
+  } else if (action === 'save-ahu-pau') {
+    const res = calculateAhuPau(state.ahuPau);
+    const isHeat = res.season === 'heating';
+    const moist = isHeat ? `Tạo ẩm ${fmt(res.totalHumidifyKgH, 1)} kg/h` : `Ngưng ${fmt(res.totalCondensateKgH, 1)} kg/h`;
+    addEntry({
+      type: 'ahuPau',
+      name: state.ahuPau.name || 'Chu trình AHU / PAU',
+      summary: `${res.systemMode.toUpperCase().replace('_', '→')} · ${isHeat ? 'Sưởi' : 'Lạnh'} ${fmt(res.totalLoadKw, 2)} kW (${fmt(res.totalLoadRt, 1)} RT) · ${moist}`,
+      detail: `OA ${fmt(res.freshFlowM3h / 3.6, 0)} L/s · Cấp ${fmt(res.supplyFlowM3h / 3.6, 0)} L/s · Gió cấp ${fmt(res.finalSupplyState.dbC, 1)}°C / ${fmt(res.finalSupplyState.rhPct, 0)}% RH`,
+      metrics: {
+        systemMode: res.systemMode,
+        totalLoadKw: res.totalLoadKw,
+        totalCondensateKgH: res.totalCondensateKgH,
+        totalHumidifyKgH: res.totalHumidifyKgH,
+        supplyDbC: res.finalSupplyState.dbC,
       },
     });
   } else if (action === 'pull-pressure-to-elec') {

@@ -71,6 +71,15 @@ export function createDefaultState() {
       fanN1: 1450,
       fanN2: 1160,
     },
+    air: {
+      label: 'Văn phòng trong nhà',
+      mode: 'rh', // 'rh' | 'wb' | 'dp'
+      dbC: 24,
+      rh: 55,
+      wbC: 17.5,
+      dpC: 14.4,
+      pressureKpa: 101.325,
+    },
     projectName: 'Dự án Văn phòng ABC',
     entries: [],
   };
@@ -89,6 +98,7 @@ export function loadState() {
       duct: { ...def.duct, ...(saved.duct || {}) },
       pressure: { ...def.pressure, ...(saved.pressure || {}), items: saved.pressure?.items ?? def.pressure.items },
       vent: { ...def.vent, ...(saved.vent || {}) },
+      air: { ...def.air, ...(saved.air || {}) },
       entries: Array.isArray(saved.entries) ? saved.entries : [],
     };
   } catch {

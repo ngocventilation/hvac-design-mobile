@@ -17,6 +17,7 @@ const TYPE_META = {
   duct: { label: 'Ống gió', cls: 'duct' },
   pressure: { label: 'Cột áp ESP', cls: 'pressure' },
   vent: { label: 'Thông gió', cls: 'vent' },
+  air: { label: 'Không khí', cls: 'air' },
 };
 
 export function renderProjectsView(state) {

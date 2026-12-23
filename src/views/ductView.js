@@ -223,7 +223,12 @@ export function renderDuctResultsHtml(state) {
 export function renderDuctView(state) {
   const d = state.duct;
   const sys = state.unitSystem;
-  const flowVal = sys === 'IP' ? Math.round(d.airflowM3h * FACTORS.M3H_TO_CFM) : Math.round(d.airflowM3h);
+  const flowVal = sys === 'IP'
+    ? Math.round(d.airflowM3h * FACTORS.M3H_TO_CFM)
+    : Math.round(d.airflowM3h * FACTORS.M3H_TO_LS);
+  const flowHint = sys === 'IP'
+    ? `${fmt(d.airflowM3h * FACTORS.M3H_TO_LS, 1)} L/s`
+    : `${fmt(d.airflowM3h, 0)} m³/h`;
   const fricVal = sys === 'IP' ? +(d.targetFrictionPaM * FACTORS.PA_M_TO_INWG_100FT).toFixed(3) : d.targetFrictionPaM;
   const velVal = sys === 'IP' ? Math.round(d.targetVelocityMs * FACTORS.MS_TO_FPM) : d.targetVelocityMs;
   const maxHVal = d.maxHeightMm > 0 ? (sys === 'IP' ? +(d.maxHeightMm * FACTORS.MM_TO_IN).toFixed(1) : d.maxHeightMm) : 0;
@@ -256,13 +261,13 @@ export function renderDuctView(state) {
             <label class="field span-2">
               <span class="field-label">
                 Lưu lượng gió
-                <span class="hint" data-label="duct.airflowM3h">${formatAirflow(d.airflowM3h, sys).alt}</span>
+                <span class="hint" data-label="duct.airflowM3h">${flowHint}</span>
               </span>
               <div class="input-wrap">
-                <input type="number" inputmode="decimal" step="${sys === 'IP' ? 50 : 100}" min="10" data-bind="duct.airflowM3h" data-unit="airflow" value="${flowVal}" />
-                <span class="input-suffix">${sys === 'IP' ? 'CFM' : 'm³/h'}</span>
+                <input type="number" inputmode="decimal" step="${sys === 'IP' ? 50 : 10}" min="5" data-bind="duct.airflowM3h" data-unit="airflow_ls" value="${flowVal}" />
+                <span class="input-suffix">${sys === 'IP' ? 'CFM' : 'L/s'}</span>
               </div>
-              <input class="slider" type="range" min="${sys === 'IP' ? 60 : 100}" max="${sys === 'IP' ? 12000 : 20000}" step="${sys === 'IP' ? 50 : 100}" data-bind="duct.airflowM3h" data-unit="airflow" value="${Math.min(sys === 'IP' ? 12000 : 20000, flowVal)}" />
+              <input class="slider" type="range" min="${sys === 'IP' ? 60 : 20}" max="${sys === 'IP' ? 12000 : 5500}" step="${sys === 'IP' ? 50 : 10}" data-bind="duct.airflowM3h" data-unit="airflow_ls" value="${Math.min(sys === 'IP' ? 12000 : 5500, flowVal)}" />
             </label>
 
             <label class="field">

@@ -7,13 +7,15 @@ import {
 import { DUCT_SYSTEM_TARGETS, sizeDuct } from './calc/ductSizing.js';
 import { calculatePressureDrop } from './calc/pressureDrop.js';
 import { VENTILATION_SPACES, calculateVentilation } from './calc/ventilation.js';
-import { FACTORS, fmt } from './calc/units.js';
+import { AIR_STATE_PRESETS, calculateAirProperties } from './calc/psychrometrics.js';
+import { FACTORS, cToF, fmt } from './calc/units.js';
 import { loadState, saveState } from './state/store.js';
 import { icons } from './ui/icons.js';
 import { renderCoolingResultsHtml, renderCoolingView } from './views/coolingView.js';
 import { renderDuctResultsHtml, renderDuctView } from './views/ductView.js';
 import { renderPressureResultsHtml, renderPressureView } from './views/pressureView.js';
 import { renderVentResultsHtml, renderVentView } from './views/ventView.js';
+import { renderAirResultsHtml, renderAirView } from './views/airView.js';
 import { renderProjectsView } from './views/projectsView.js';
 
 const state = loadState();
@@ -52,6 +54,11 @@ function setNested(obj, path, value) {
 function convertInputToSI(unitType, rawVal) {
   const n = Number(rawVal);
   if (!Number.isFinite(n)) return 0;
+
+  if (unitType === 'airflow_ls') {
+    return state.unitSystem === 'IP' ? n * FACTORS.CFM_TO_M3H : n * FACTORS.LS_TO_M3H;
+  }
+
   if (state.unitSystem !== 'IP') return n;
 
   switch (unitType) {
@@ -79,8 +86,8 @@ function updateLiveResultsOnly() {
     const lbl = document.querySelector('[data-label="duct.airflowM3h"]');
     if (lbl) {
       lbl.textContent = state.unitSystem === 'IP'
-        ? `${fmt(state.duct.airflowM3h, 0)} m³/h`
-        : `${fmt(state.duct.airflowM3h * FACTORS.M3H_TO_LS, 1)} L/s`;
+        ? `${fmt(state.duct.airflowM3h * FACTORS.M3H_TO_LS, 1)} L/s`
+        : `${fmt(state.duct.airflowM3h, 0)} m³/h`;
     }
   } else if (state.tab === 'pressure') {
     root.innerHTML = renderPressureResultsHtml(state);
@@ -100,6 +107,17 @@ function updateLiveResultsOnly() {
     if (aLbl) aLbl.textContent = `${state.vent.ach} /h`;
     const nLbl = document.querySelector('[data-label="vent.fanN2"]');
     if (nLbl) nLbl.textContent = `${state.vent.fanN2} RPM`;
+  } else if (state.tab === 'air') {
+    root.innerHTML = renderAirResultsHtml(state);
+    const tUnit = state.unitSystem === 'IP' ? '°F' : '°C';
+    const dbLbl = document.querySelector('[data-label="air.dbC"]');
+    if (dbLbl) dbLbl.textContent = `${state.unitSystem === 'IP' ? fmt(cToF(state.air.dbC), 1) : fmt(state.air.dbC, 1)} ${tUnit}`;
+    const rhLbl = document.querySelector('[data-label="air.rh"]');
+    if (rhLbl) rhLbl.textContent = `${fmt(state.air.rh, 0)}%`;
+    const wbLbl = document.querySelector('[data-label="air.wbC"]');
+    if (wbLbl) wbLbl.textContent = `${state.unitSystem === 'IP' ? fmt(cToF(state.air.wbC), 1) : fmt(state.air.wbC, 1)} ${tUnit}`;
+    const dpLbl = document.querySelector('[data-label="air.dpC"]');
+    if (dpLbl) dpLbl.textContent = `${state.unitSystem === 'IP' ? fmt(cToF(state.air.dpC), 1) : fmt(state.air.dpC, 1)} ${tUnit}`;
   }
 }
 
@@ -130,6 +148,7 @@ function renderApp() {
   else if (state.tab === 'duct') viewHtml = renderDuctView(state);
   else if (state.tab === 'pressure') viewHtml = renderPressureView(state);
   else if (state.tab === 'vent') viewHtml = renderVentView(state);
+  else if (state.tab === 'air') viewHtml = renderAirView(state);
   else viewHtml = renderProjectsView(state);
 
   const tabs = [
@@ -137,6 +156,7 @@ function renderApp() {
     { id: 'duct', label: 'Ống gió', icon: icons.duct },
     { id: 'pressure', label: 'Tổn thất', icon: icons.gauge },
     { id: 'vent', label: 'Gió tươi', icon: icons.wind },
+    { id: 'air', label: 'Không khí', icon: icons.thermo },
     { id: 'projects', label: 'Hồ sơ', icon: icons.folder, badge: state.entries.length },
   ];
 
@@ -269,6 +289,36 @@ document.addEventListener('click', (e) => {
       saveState(state);
       renderApp();
     }
+    return;
+  }
+
+  // Air properties preset chip
+  if (btn.dataset.presetAir) {
+    const preset = AIR_STATE_PRESETS.find((p) => p.id === btn.dataset.presetAir);
+    if (preset) {
+      const calc = calculateAirProperties({ mode: 'rh', dbC: preset.dbC, rh: preset.rh, pressureKpa: preset.pressureKpa });
+      state.air.label = preset.label;
+      state.air.mode = 'rh';
+      state.air.dbC = preset.dbC;
+      state.air.rh = preset.rh;
+      state.air.wbC = +calc.wbC.toFixed(1);
+      state.air.dpC = +calc.dpC.toFixed(1);
+      state.air.pressureKpa = preset.pressureKpa;
+      saveState(state);
+      renderApp();
+    }
+    return;
+  }
+
+  // Air input mode toggle (DB+RH | DB+WB | DB+DP)
+  if (btn.dataset.setAirMode) {
+    const calc = calculateAirProperties(state.air);
+    state.air.wbC = +calc.wbC.toFixed(1);
+    state.air.dpC = +calc.dpC.toFixed(1);
+    state.air.rh = Math.round(calc.rhPct);
+    state.air.mode = btn.dataset.setAirMode;
+    saveState(state);
+    renderApp();
     return;
   }
 
@@ -488,6 +538,18 @@ document.addEventListener('input', (e) => {
     const numStr = state.unitSystem === 'IP' ? String(Math.round(val * FACTORS.M3H_TO_CFM)) : String(Math.round(val));
     document.querySelectorAll('[data-bind="duct.airflowM3h"]').forEach((peer) => {
       if (peer !== el) peer.value = numStr;
+    });
+  }
+
+  // Sync paired slider <-> number inputs on Air Properties tab
+  if (path === 'air.dbC' || path === 'air.wbC' || path === 'air.dpC') {
+    const numStr = state.unitSystem === 'IP' ? String(+cToF(val).toFixed(1)) : String(+val.toFixed(1));
+    document.querySelectorAll(`[data-bind="${path}"]`).forEach((peer) => {
+      if (peer !== el) peer.value = numStr;
+    });
+  } else if (path === 'air.rh') {
+    document.querySelectorAll('[data-bind="air.rh"]').forEach((peer) => {
+      if (peer !== el) peer.value = String(val);
     });
   }
 

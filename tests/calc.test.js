@@ -12,6 +12,7 @@ import {
 import { calculatePressureDrop } from '../src/calc/pressureDrop.js';
 import { FACTORS, cToF, fToC } from '../src/calc/units.js';
 import { calculateAffinityLaws, calculateVentilation } from '../src/calc/ventilation.js';
+import { calculateAirProperties } from '../src/calc/psychrometrics.js';
 
 test('Unit conversions SI <-> Imperial are accurate', () => {
   assert.ok(Math.abs(1 * FACTORS.KW_TO_RT - 0.284345) < 1e-4);
@@ -126,4 +127,22 @@ test('Ventilation ACH & Fan Affinity Laws follow exact cubic rule', () => {
   assert.ok(Math.abs(fan.q2 - 1000) < 1e-6);
   assert.ok(Math.abs(fan.p2 - 62.5) < 1e-6);
   assert.ok(Math.abs(fan.kw2 - 0.125) < 1e-6);
+});
+
+test('Psychrometric air properties match ASHRAE standard sea-level values and round-trip across modes', () => {
+  // 24°C DB, 55% RH at 101.325 kPa -> W ~ 10.3 g/kg, h ~ 50.2 kJ/kg, DP ~ 14.4°C, WB ~ 17.5°C
+  const byRh = calculateAirProperties({ mode: 'rh', dbC: 24, rh: 55, pressureKpa: 101.325 });
+  assert.ok(byRh.wGKg > 10.0 && byRh.wGKg < 10.7, `Unexpected W: ${byRh.wGKg}`);
+  assert.ok(byRh.enthalpyKjKg > 49.0 && byRh.enthalpyKjKg < 51.5, `Unexpected h: ${byRh.enthalpyKjKg}`);
+  assert.ok(byRh.dpC > 13.8 && byRh.dpC < 15.0, `Unexpected DP: ${byRh.dpC}`);
+  assert.ok(byRh.wbC > 16.8 && byRh.wbC < 18.2, `Unexpected WB: ${byRh.wbC}`);
+  assert.ok(byRh.densityKgM3 > 1.16 && byRh.densityKgM3 < 1.21, `Unexpected density: ${byRh.densityKgM3}`);
+
+  // Round-trip via DB + WB
+  const byWb = calculateAirProperties({ mode: 'wb', dbC: 24, wbC: byRh.wbC, pressureKpa: 101.325 });
+  assert.ok(Math.abs(byWb.rhPct - 55) < 0.8, `Expected RH ~55%, got ${byWb.rhPct}`);
+
+  // Round-trip via DB + DP
+  const byDp = calculateAirProperties({ mode: 'dp', dbC: 24, dpC: byRh.dpC, pressureKpa: 101.325 });
+  assert.ok(Math.abs(byDp.rhPct - 55) < 0.5, `Expected RH ~55%, got ${byDp.rhPct}`);
 });

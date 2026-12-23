@@ -20,4 +20,5 @@ export const icons = {
   copy: base('<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'),
   arrowRight: base('<path d="M5 12h14M13 6l6 6-6 6"/>'),
   check: base('<path d="M20 6 9 17l-5-5"/>'),
+  thermo: base('<path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/>'),
 };

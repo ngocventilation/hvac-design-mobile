@@ -334,7 +334,7 @@ button {
   margin: 0 auto;
   height: var(--bottomnav-h);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
 }
 
 .nav-item {
@@ -344,11 +344,12 @@ button {
   justify-content: center;
   gap: 3px;
   color: var(--ink-muted);
-  font-size: 0.67rem;
+  font-size: 0.62rem;
   font-weight: 600;
-  letter-spacing: 0.005em;
+  letter-spacing: 0.002em;
   position: relative;
   transition: color 0.15s ease;
+  white-space: nowrap;
 }
 
 .nav-item svg {

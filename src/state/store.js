@@ -91,6 +91,22 @@ export function createDefaultState() {
       maxFlexVelMs: 3.8,
       diffuserType: 'sag',
     },
+    fanElec: {
+      name: 'Quạt cấp khí tươi FAF-01',
+      mode: 'motor', // 'motor' | 'airflow'
+      motorKw: 7.5,
+      airflowLs: 1500,
+      pressurePa: 450,
+      fanEff: 0.65,
+      phases: 3,
+      starterId: 'sd',
+      cosPhi: 0.85,
+      motorEff: 0.88,
+      lengthM: 35,
+      conductor: 'cu',
+      maxDropPct: 3,
+      isFireRated: false,
+    },
     projectName: 'Dự án Văn phòng ABC',
     entries: [],
   };
@@ -111,6 +127,7 @@ export function loadState() {
       vent: { ...def.vent, ...(saved.vent || {}) },
       air: { ...def.air, ...(saved.air || {}) },
       vrv: { ...def.vrv, ...(saved.vrv || {}) },
+      fanElec: { ...def.fanElec, ...(saved.fanElec || {}) },
       entries: Array.isArray(saved.entries) ? saved.entries : [],
     };
   } catch {

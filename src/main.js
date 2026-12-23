@@ -9,6 +9,7 @@ import { calculatePressureDrop } from './calc/pressureDrop.js';
 import { VENTILATION_SPACES, calculateVentilation } from './calc/ventilation.js';
 import { AIR_STATE_PRESETS, calculateAirProperties } from './calc/psychrometrics.js';
 import { calculateVrvSelection, pickModelByCapacity } from './calc/daikinVrv.js';
+import { calculateFanElectrical, defaultMotorEfficiency, recommendStarter } from './calc/fanElectrical.js';
 import { FACTORS, cToF, fmt } from './calc/units.js';
 import { loadState, saveState } from './state/store.js';
 import { icons } from './ui/icons.js';
@@ -18,6 +19,7 @@ import { renderPressureResultsHtml, renderPressureView } from './views/pressureV
 import { renderVentResultsHtml, renderVentView } from './views/ventView.js';
 import { renderAirResultsHtml, renderAirView } from './views/airView.js';
 import { renderVrvResultsHtml, renderVrvView } from './views/vrvView.js';
+import { renderFanElecResultsHtml, renderFanElecView } from './views/fanElecView.js';
 import { renderProjectsView } from './views/projectsView.js';
 
 const state = loadState();
@@ -124,6 +126,10 @@ function updateLiveResultsOnly() {
     root.innerHTML = renderVrvResultsHtml(state);
     const tLbl = document.querySelector('[data-label="vrv.targetKw"]');
     if (tLbl) tLbl.textContent = `${fmt(state.vrv.targetKw, 1)} kW (${fmt(state.vrv.targetKw * 3412.14, 0)} BTU/h)`;
+  } else if (state.tab === 'fanElec') {
+    root.innerHTML = renderFanElecResultsHtml(state);
+    const dLbl = document.querySelector('[data-label="fanElec.maxDropPct"]');
+    if (dLbl) dLbl.textContent = `${state.fanElec.maxDropPct}%`;
   }
 }
 
@@ -155,6 +161,8 @@ function renderApp() {
   else if (state.tab === 'pressure') viewHtml = renderPressureView(state);
   else if (state.tab === 'vent') viewHtml = renderVentView(state);
   else if (state.tab === 'air') viewHtml = renderAirView(state);
+  else if (state.tab === 'vrv') viewHtml = renderVrvView(state);
+  else if (state.tab === 'fanElec') viewHtml = renderFanElecView(state);
   else viewHtml = renderProjectsView(state);
 
   const tabs = [
@@ -163,6 +171,8 @@ function renderApp() {
     { id: 'pressure', label: 'Tổn thất', icon: icons.gauge },
     { id: 'vent', label: 'Gió tươi', icon: icons.wind },
     { id: 'air', label: 'Không khí', icon: icons.thermo },
+    { id: 'vrv', label: 'VRV FCU', icon: icons.unit },
+    { id: 'fanElec', label: 'Điện quạt', icon: icons.bolt },
     { id: 'projects', label: 'Hồ sơ', icon: icons.folder, badge: state.entries.length },
   ];
 
@@ -346,6 +356,22 @@ document.addEventListener('click', (e) => {
     const calc = calculateVrvSelection(state.vrv);
     state.vrv.targetKw = calc.unit.kw;
     state.vrv.branchCount = calc.unit.flexBranches;
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  // Fan Electrical input mode toggle
+  if (btn.dataset.setFeMode) {
+    state.fanElec.mode = btn.dataset.setFeMode;
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  // Pick starter type from comparison table
+  if (btn.dataset.setStarter) {
+    state.fanElec.starterId = btn.dataset.setStarter;
     saveState(state);
     renderApp();
     return;
@@ -546,6 +572,32 @@ document.addEventListener('click', (e) => {
         shaftPowerKw: res.shaftPowerKw,
       },
     });
+  } else if (action === 'save-fan-elec') {
+    const res = calculateFanElectrical(state.fanElec);
+    addEntry({
+      type: 'fanElec',
+      name: state.fanElec.name || 'Quạt thông gió',
+      summary: `${fmt(res.motorKw, res.motorKw < 10 ? 2 : 1)} kW (${res.phases}P/${res.voltageV}V) · Iđm ${fmt(res.ratedCurrentA, 1)} A · ${res.starter.short} · CB ${res.breakerA}A`,
+      detail: `${res.cableSpec} · L=${fmt(res.lengthM, 0)}m · ΔU=${fmt(res.voltageDropPct, 2)}%`,
+      metrics: {
+        motorKw: res.motorKw,
+        inputPowerKw: res.inputPowerKw,
+        ratedCurrentA: res.ratedCurrentA,
+        breakerA: res.breakerA,
+        starter: res.starter.short,
+        cableSpec: res.cableSpec,
+        voltageDropPct: res.voltageDropPct,
+      },
+    });
+  } else if (action === 'pull-pressure-to-elec') {
+    const res = calculatePressureDrop(state.pressure);
+    state.fanElec.mode = 'airflow';
+    state.fanElec.airflowLs = Math.round(state.pressure.airflowM3h * FACTORS.M3H_TO_LS);
+    state.fanElec.pressurePa = Math.round(res.designTotalPa);
+    state.fanElec.name = `Quạt — ${state.pressure.runName || 'Nhánh chính'}`;
+    saveState(state);
+    renderApp();
+    showToast(`Đã lấy ${state.fanElec.airflowLs} L/s @ ${state.fanElec.pressurePa} Pa từ tab Tổn thất`);
   } else if (action === 'save-vent') {
     const res = calculateVentilation(state.vent);
     addEntry({
@@ -636,10 +688,38 @@ document.addEventListener('input', (e) => {
 
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.dataset.bindCheck) {
+    setNested(state, el.dataset.bindCheck, Boolean(el.checked));
+    saveState(state);
+    updateLiveResultsOnly();
+    return;
+  }
+
   const path = el.dataset.bind;
   if (!path || el.tagName !== 'SELECT') return;
 
   setNested(state, path, el.value);
+
+  if (el.dataset.actionChange === 'feMotorKw') {
+    const kw = Number(el.value);
+    state.fanElec.motorKw = kw;
+    state.fanElec.motorEff = defaultMotorEfficiency(kw);
+    state.fanElec.starterId = recommendStarter(kw, state.fanElec.phases);
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  if (el.dataset.actionChange === 'fePhases') {
+    const ph = Number(el.value);
+    state.fanElec.phases = ph;
+    if (ph === 1 && state.fanElec.starterId === 'sd') {
+      state.fanElec.starterId = 'dol';
+    }
+    saveState(state);
+    renderApp();
+    return;
+  }
 
   if (el.dataset.actionChange === 'climate') {
     const z = CLIMATE_ZONES_VN[el.value];

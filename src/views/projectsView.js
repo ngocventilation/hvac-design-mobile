@@ -19,6 +19,7 @@ const TYPE_META = {
   vent: { label: 'Thông gió', cls: 'vent' },
   air: { label: 'Không khí', cls: 'air' },
   vrv: { label: 'VRV FCU', cls: 'duct' },
+  fanElec: { label: 'Điện quạt', cls: 'pressure' },
 };
 
 export function renderProjectsView(state) {

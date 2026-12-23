@@ -14,6 +14,7 @@ import { FACTORS, cToF, fToC } from '../src/calc/units.js';
 import { calculateAffinityLaws, calculateVentilation } from '../src/calc/ventilation.js';
 import { calculateAirProperties } from '../src/calc/psychrometrics.js';
 import { calculateVrvSelection, pickModelByCapacity } from '../src/calc/daikinVrv.js';
+import { calculateFanElectrical, recommendStarter } from '../src/calc/fanElectrical.js';
 
 test('Unit conversions SI <-> Imperial are accurate', () => {
   assert.ok(Math.abs(1 * FACTORS.KW_TO_RT - 0.284345) < 1e-4);
@@ -167,4 +168,42 @@ test('Daikin VRV FCU selector picks right model and sizes flex duct & diffuser',
   assert.ok(res.flexVelMs > 1.5 && res.flexVelMs < 4.5, `Got v=${res.flexVelMs}`);
   assert.equal(res.totalFlexM, 7.5);
   assert.ok(res.diffuser.sizeText.includes('mm'));
+});
+
+test('Fan electrical power, cable sizing, voltage drop, and starter recommendations', () => {
+  // 7.5 kW, 3-phase 380V, Y-Δ, 35m Cu cable
+  assert.equal(recommendStarter(3.0, 3), 'dol');
+  assert.equal(recommendStarter(11, 3), 'sd');
+  assert.equal(recommendStarter(37, 3), 'soft');
+  assert.equal(recommendStarter(75, 3), 'vfd');
+
+  const res = calculateFanElectrical({
+    mode: 'motor',
+    motorKw: 7.5,
+    phases: 3,
+    starterId: 'sd',
+    cosPhi: 0.85,
+    motorEff: 0.88,
+    lengthM: 35,
+    conductor: 'cu',
+    maxDropPct: 3,
+  });
+  // I = 7500 / (sqrt(3)*380*0.85*0.88) ≈ 15.23 A
+  assert.ok(res.ratedCurrentA > 14.5 && res.ratedCurrentA < 16.0, `Got ${res.ratedCurrentA} A`);
+  assert.ok(res.breakerA >= 20 && res.breakerA <= 32, `Got CB ${res.breakerA} A`);
+  assert.ok(res.cableSpec.includes('2×(3×'), `Expected Y-Δ 6-wire spec, got ${res.cableSpec}`);
+  assert.ok(res.voltageDropPct < 3.0, `Drop too high: ${res.voltageDropPct}%`);
+
+  // Fire-rated mode from airflow L/s & Pa
+  const smoke = calculateFanElectrical({
+    mode: 'airflow',
+    airflowLs: 5000,
+    pressurePa: 600,
+    fanEff: 0.65,
+    phases: 3,
+    isFireRated: true,
+    lengthM: 60,
+  });
+  assert.ok(smoke.motorKw >= 5.5 && smoke.motorKw <= 11);
+  assert.ok(smoke.cableSpec.includes('FR-Cu/Mica'));
 });

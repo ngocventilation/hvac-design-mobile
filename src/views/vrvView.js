@@ -239,5 +239,9 @@ export function renderVrvView(state) {
         ${renderVrvResultsHtml(state)}
       </div>
     </div>
+
+    <p class="hub-note" style="margin-top:14px">
+      Dữ liệu tham khảo kỹ thuật theo catalog công bố; nhãn hiệu Daikin thuộc sở hữu của Daikin Industries, Ltd.
+    </p>
   `;
 }

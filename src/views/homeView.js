@@ -8,6 +8,7 @@ export const TOOL_GROUPS = [
       { id: 'duct', name: 'Ống gió', sub: 'Input L/s · SVG · 1180mm', icon: icons.duct, tone: 'accent', kw: 'ong gio duct sizing ls m3h ton' },
       { id: 'pressure', name: 'Tổn thất áp', sub: 'ESP · Co tê · Motor', icon: icons.gauge, tone: 'heat', kw: 'ton that ap suat esp pressure drop' },
       { id: 'vent', name: 'Gió tươi & ACH', sub: 'TCVN 5687 · Miệng gió', icon: icons.wind, tone: 'latent', kw: 'gio tuoi thong gio ach ventilation' },
+      { id: 'outlet', name: 'Miệng gió', sub: 'Throw · ΔP · Độ ồn NC', icon: icons.outlet, tone: 'accent', kw: 'mieng gio sag rag slot jet throw nc on' },
       { id: 'air', name: 'Không khí ẩm', sub: 'DB · WB · DP · I-d', icon: icons.thermo, tone: 'cool', kw: 'khong khi am psychrometric enthalpy db wb dp rh' },
     ],
   },
@@ -17,6 +18,7 @@ export const TOOL_GROUPS = [
       { id: 'vrv', name: 'FCU VRV Daikin', sub: 'Mã máy · Ống mềm · SAG', icon: icons.unit, tone: 'accent', kw: 'fcu vrv daikin fxsq fxdq fxmq fxfq ong mem' },
       { id: 'fanElec', name: 'Điện quạt', sub: 'kW · Dây nguồn · Y-Δ/VFD', icon: icons.bolt, tone: 'heat', kw: 'dien quat day cap nguon mcb dol soft vfd pccc' },
       { id: 'chiller', name: 'Ống Chiller', sub: 'SCH40 · PPR · mH₂O', icon: icons.droplet, tone: 'latent', kw: 'ong nuoc chiller sch40 ppr dong bom' },
+      { id: 'pump', name: 'Bơm nước lạnh', sub: 'TDH · Motor · NPSHa', icon: icons.pump, tone: 'cool', kw: 'bom nuoc lanh tdh cot ap npsh chiller thap' },
     ],
   },
   {

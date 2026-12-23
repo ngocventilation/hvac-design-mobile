@@ -17,6 +17,8 @@ import { calculateVrvSelection, pickModelByCapacity } from '../src/calc/daikinVr
 import { calculateFanElectrical, recommendStarter } from '../src/calc/fanElectrical.js';
 import { flowLsFromCoolingKw, sizeChillerPipe } from '../src/calc/chillerPipe.js';
 import { convertCategoryValue } from '../src/calc/converter.js';
+import { calculatePumpSizing } from '../src/calc/chillerPump.js';
+import { calculateAirOutlet } from '../src/calc/airOutlet.js';
 
 test('Unit conversions SI <-> Imperial are accurate', () => {
   assert.ok(Math.abs(1 * FACTORS.KW_TO_RT - 0.284345) < 1e-4);
@@ -245,4 +247,57 @@ test('Unit converter handles airflow, cooling power, pressure, and affine temper
   const tmp = convertCategoryValue('temp', 25, 'c').results;
   assert.ok(Math.abs(tmp.find((x) => x.id === 'f').value - 77) < 1e-6);
   assert.ok(Math.abs(tmp.find((x) => x.id === 'k').value - 298.15) < 1e-6);
+});
+
+test('Chiller pump sizing computes TDH, hydraulic/shaft power, IEC motor, and NPSHa', () => {
+  const closed = calculatePumpSizing({
+    mode: 'flow',
+    flowLs: 16.8,
+    systemType: 'closed',
+    pipeDropM: 10,
+    evapDropM: 5.5,
+    coilDropM: 4.5,
+    valveDropM: 4,
+    miscDropM: 2.5,
+    safetyPct: 10,
+    pumpEff: 0.72,
+  });
+  // raw = 26.5 m -> design = 29.15 mH2O
+  assert.ok(Math.abs(closed.totalHeadM - 29.15) < 0.05, `Got ${closed.totalHeadM}`);
+  assert.ok(closed.shaftKw > 6 && closed.shaftKw < 8, `Got ${closed.shaftKw} kW`);
+  assert.ok(closed.suggestedMotorKw >= closed.shaftKw);
+
+  const open = calculatePumpSizing({
+    mode: 'flow',
+    flowLs: 20,
+    systemType: 'open',
+    staticHeadM: 4.5,
+    suctionLiftM: 1.5,
+  });
+  assert.ok(open.npshAvailableM > 6 && open.npshAvailableM < 9, `Got NPSHa=${open.npshAvailableM}`);
+});
+
+test('Air outlet selection computes neck sizes, throw, pressure drop, and NC noise', () => {
+  const sag = calculateAirOutlet({
+    typeId: 'sag',
+    totalFlowLs: 360,
+    qty: 4,
+    roomId: 'office',
+    targetVelMs: 2.5,
+  });
+  assert.equal(sag.flowLs, 90);
+  assert.ok(sag.sizeText.includes('×'));
+  assert.ok(sag.pressureDropPa > 2 && sag.pressureDropPa < 30);
+  assert.ok(sag.throwM > 1.0 && sag.throwM < 10.0);
+  assert.ok(sag.ncEstimate >= 15 && sag.ncEstimate <= 45);
+
+  const slot = calculateAirOutlet({
+    typeId: 'slot',
+    totalFlowLs: 200,
+    qty: 2,
+    roomId: 'bedroom',
+    targetVelMs: 3.0,
+    slotCount: 2,
+  });
+  assert.ok(slot.sizeText.includes('2 khe'));
 });

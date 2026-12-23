@@ -127,6 +127,33 @@ export function createDefaultState() {
       value: 500,
       fromUnit: 'ls',
     },
+    pump: {
+      name: 'Bơm nước lạnh CHWP-01',
+      mode: 'flow', // 'flow' | 'kw'
+      flowLs: 16.8,
+      coolingKw: 350,
+      deltaTC: 5,
+      systemType: 'closed',
+      pipeDropM: 10.0,
+      evapDropM: 5.5,
+      coilDropM: 4.5,
+      valveDropM: 4.0,
+      miscDropM: 2.5,
+      staticHeadM: 0,
+      safetyPct: 10,
+      pumpEff: 0.72,
+      motorEff: 0.90,
+      suctionLiftM: 1.5,
+    },
+    outlet: {
+      name: 'Miệng gió cấp SAG — VP tầng 3',
+      typeId: 'sag',
+      totalFlowLs: 360,
+      qty: 4,
+      roomId: 'office',
+      targetVelMs: 2.5,
+      slotCount: 0,
+    },
     projectName: 'Dự án Văn phòng ABC',
     entries: [],
   };
@@ -150,6 +177,8 @@ export function loadState() {
       fanElec: { ...def.fanElec, ...(saved.fanElec || {}) },
       chiller: { ...def.chiller, ...(saved.chiller || {}) },
       converter: { ...def.converter, ...(saved.converter || {}) },
+      pump: { ...def.pump, ...(saved.pump || {}) },
+      outlet: { ...def.outlet, ...(saved.outlet || {}) },
       entries: Array.isArray(saved.entries) ? saved.entries : [],
     };
   } catch {

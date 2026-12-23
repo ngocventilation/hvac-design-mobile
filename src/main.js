@@ -12,6 +12,8 @@ import { calculateVrvSelection, pickModelByCapacity } from './calc/daikinVrv.js'
 import { calculateFanElectrical, defaultMotorEfficiency, recommendStarter } from './calc/fanElectrical.js';
 import { CHILLER_PRESETS, sizeChillerPipe } from './calc/chillerPipe.js';
 import { CONVERTER_CATEGORIES } from './calc/converter.js';
+import { PUMP_LOOP_PRESETS, calculatePumpSizing } from './calc/chillerPump.js';
+import { OUTLET_TYPES, calculateAirOutlet } from './calc/airOutlet.js';
 import { FACTORS, cToF, fmt } from './calc/units.js';
 import { loadState, saveState } from './state/store.js';
 import { icons } from './ui/icons.js';
@@ -24,6 +26,8 @@ import { renderVrvResultsHtml, renderVrvView } from './views/vrvView.js';
 import { renderFanElecResultsHtml, renderFanElecView } from './views/fanElecView.js';
 import { renderChillerResultsHtml, renderChillerView } from './views/chillerView.js';
 import { renderConverterResultsHtml, renderConverterView } from './views/converterView.js';
+import { renderPumpResultsHtml, renderPumpView } from './views/pumpView.js';
+import { renderOutletResultsHtml, renderOutletView } from './views/outletView.js';
 import { renderHomeView } from './views/homeView.js';
 import { renderProjectsView } from './views/projectsView.js';
 
@@ -143,6 +147,14 @@ function updateLiveResultsOnly() {
     if (pLbl) pLbl.textContent = `${fmt(state.chiller.pumpEff * 100, 0)}%`;
   } else if (state.tab === 'converter') {
     root.innerHTML = renderConverterResultsHtml(state);
+  } else if (state.tab === 'pump') {
+    root.innerHTML = renderPumpResultsHtml(state);
+    const eLbl = document.querySelector('[data-label="pump.pumpEff"]');
+    if (eLbl) eLbl.textContent = `${fmt(state.pump.pumpEff * 100, 0)}%`;
+    const sLbl = document.querySelector('[data-label="pump.safetyPct"]');
+    if (sLbl) sLbl.textContent = `${state.pump.safetyPct}%`;
+  } else if (state.tab === 'outlet') {
+    root.innerHTML = renderOutletResultsHtml(state);
   }
 }
 
@@ -178,6 +190,8 @@ function renderApp() {
   else if (state.tab === 'vrv') viewHtml = renderVrvView(state);
   else if (state.tab === 'fanElec') viewHtml = renderFanElecView(state);
   else if (state.tab === 'chiller') viewHtml = renderChillerView(state);
+  else if (state.tab === 'pump') viewHtml = renderPumpView(state);
+  else if (state.tab === 'outlet') viewHtml = renderOutletView(state);
   else if (state.tab === 'converter') viewHtml = renderConverterView(state);
   else viewHtml = renderProjectsView(state);
 
@@ -463,6 +477,36 @@ document.addEventListener('click', (e) => {
     return;
   }
 
+  // Pump preset chip
+  if (btn.dataset.presetPump) {
+    const pr = PUMP_LOOP_PRESETS.find((x) => x.id === btn.dataset.presetPump);
+    if (pr) {
+      state.pump.systemType = pr.systemType;
+      state.pump.pipeDropM = pr.pipeDropM;
+      state.pump.evapDropM = pr.evapDropM;
+      state.pump.coilDropM = pr.coilDropM;
+      state.pump.valveDropM = pr.valveDropM;
+      state.pump.miscDropM = pr.miscDropM;
+      state.pump.staticHeadM = pr.staticHeadM;
+      state.pump.safetyPct = pr.safetyPct;
+      state.pump.name = pr.label;
+      saveState(state);
+      renderApp();
+    }
+    return;
+  }
+
+  // Pump input mode toggle (flow L/s | kW)
+  if (btn.dataset.setPumpMode) {
+    const cur = calculatePumpSizing(state.pump);
+    state.pump.flowLs = +cur.flowLs.toFixed(2);
+    state.pump.coolingKw = +cur.coolingKw.toFixed(0);
+    state.pump.mode = btn.dataset.setPumpMode;
+    saveState(state);
+    renderApp();
+    return;
+  }
+
   // Duct shape toggle
   if (btn.dataset.setDuctShape) {
     state.duct.shape = btn.dataset.setDuctShape;
@@ -694,6 +738,44 @@ document.addEventListener('click', (e) => {
         insulMm: a.insulMm,
       },
     });
+  } else if (action === 'save-pump') {
+    const res = calculatePumpSizing(state.pump);
+    addEntry({
+      type: 'pump',
+      name: state.pump.name || 'Bơm nước lạnh',
+      summary: `${fmt(res.flowLs, 2)} L/s (${fmt(res.flowM3h, 1)} m³/h) @ ${fmt(res.totalHeadM, 1)} mH₂O · Motor ${fmt(res.suggestedMotorKw, res.suggestedMotorKw < 10 ? 2 : 1)} kW`,
+      detail: `${res.systemType === 'open' ? `Hệ hở · NPSHa ${fmt(res.npshAvailableM, 1)} m` : 'Hệ kín Chiller'} · ${fmt(res.totalHeadKpa, 1)} kPa (${fmt(res.totalHeadBar, 2)} bar)`,
+      metrics: {
+        flowLs: res.flowLs,
+        totalHeadM: res.totalHeadM,
+        shaftKw: res.shaftKw,
+        suggestedMotorKw: res.suggestedMotorKw,
+      },
+    });
+  } else if (action === 'pull-chiller-to-pump') {
+    const res = sizeChillerPipe(state.chiller);
+    state.pump.mode = 'flow';
+    state.pump.flowLs = +res.flowLs.toFixed(2);
+    state.pump.pipeDropM = +Math.max(2, res.totalHeadM * 2).toFixed(1);
+    state.pump.name = `Bơm — ${state.chiller.name || 'CHW'}`;
+    saveState(state);
+    renderApp();
+    showToast(`Đã lấy ${state.pump.flowLs} L/s từ tab Chiller`);
+  } else if (action === 'save-outlet') {
+    const res = calculateAirOutlet(state.outlet);
+    addEntry({
+      type: 'outlet',
+      name: `${state.outlet.name || 'Miệng gió'} (${res.qty} cái)`,
+      summary: `${res.sizeText} · ${fmt(res.flowLs, 1)} L/s mỗi cái · NC ${res.ncEstimate} · ΔP ${fmt(res.pressureDropPa, 1)} Pa`,
+      detail: `${res.outlet.label} · ${res.faceText}${res.throwM > 0 ? ` · Throw ${fmt(res.throwM, 1)} m` : ''}`,
+      metrics: {
+        qty: res.qty,
+        sizeText: res.sizeText,
+        flowLs: res.flowLs,
+        ncEstimate: res.ncEstimate,
+        pressureDropPa: res.pressureDropPa,
+      },
+    });
   } else if (action === 'pull-pressure-to-elec') {
     const res = calculatePressureDrop(state.pressure);
     state.fanElec.mode = 'airflow';
@@ -848,6 +930,14 @@ document.addEventListener('change', (e) => {
 
   if (el.dataset.actionChange === 'chMaterial') {
     state.chiller.pickedDn = null;
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  if (el.dataset.actionChange === 'outletType') {
+    const def = OUTLET_TYPES.find((o) => o.id === el.value);
+    if (def) state.outlet.targetVelMs = def.recVelMs;
     saveState(state);
     renderApp();
     return;

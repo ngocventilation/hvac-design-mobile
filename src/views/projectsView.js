@@ -21,6 +21,8 @@ const TYPE_META = {
   vrv: { label: 'VRV FCU', cls: 'duct' },
   fanElec: { label: 'Điện quạt', cls: 'pressure' },
   chiller: { label: 'Chiller', cls: 'vent' },
+  pump: { label: 'Bơm nước', cls: 'duct' },
+  outlet: { label: 'Miệng gió', cls: 'air' },
 };
 
 export function renderProjectsView(state) {

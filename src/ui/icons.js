@@ -28,4 +28,6 @@ export const icons = {
   grid: base('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'),
   arrowLeft: base('<path d="M19 12H5M11 18l-6-6 6-6"/>'),
   search: base('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'),
+  pump: base('<circle cx="12" cy="12" r="6"/><path d="M12 6V3h6M6 12H2M18 12h4M9 12h6M12 9v6"/>'),
+  outlet: base('<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'),
 };

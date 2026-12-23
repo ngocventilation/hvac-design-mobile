@@ -15,6 +15,8 @@ import { calculateAffinityLaws, calculateVentilation } from '../src/calc/ventila
 import { calculateAirProperties } from '../src/calc/psychrometrics.js';
 import { calculateVrvSelection, pickModelByCapacity } from '../src/calc/daikinVrv.js';
 import { calculateFanElectrical, recommendStarter } from '../src/calc/fanElectrical.js';
+import { flowLsFromCoolingKw, sizeChillerPipe } from '../src/calc/chillerPipe.js';
+import { convertCategoryValue } from '../src/calc/converter.js';
 
 test('Unit conversions SI <-> Imperial are accurate', () => {
   assert.ok(Math.abs(1 * FACTORS.KW_TO_RT - 0.284345) < 1e-4);
@@ -206,4 +208,41 @@ test('Fan electrical power, cable sizing, voltage drop, and starter recommendati
   });
   assert.ok(smoke.motorKw >= 5.5 && smoke.motorKw <= 11);
   assert.ok(smoke.cableSpec.includes('FR-Cu/Mica'));
+});
+
+test('Chiller pipe sizing computes water flow L/s, SCH40 DN, velocity, and friction drop', () => {
+  // 100 RT (~351.7 kW) at ΔT=5°C -> ~16.79 L/s (~266 GPM)
+  const qLs = flowLsFromCoolingKw(351.685, 5);
+  assert.ok(Math.abs(qLs - 16.78) < 0.15, `Got ${qLs} L/s`);
+
+  const res = sizeChillerPipe({
+    mode: 'kw',
+    coolingKw: 35,
+    deltaTC: 5,
+    materialId: 'steel_sch40',
+    method: 'friction',
+    maxFrictionPaM: 250,
+    lengthM: 30,
+    fittingAllowancePct: 35,
+  });
+  assert.ok(res.flowLs > 1.6 && res.flowLs < 1.75);
+  assert.ok(res.active.velocityMs > 0.5 && res.active.velocityMs < 2.0);
+  assert.ok(res.active.frictionPaPerM <= 250);
+  assert.ok(res.totalHeadM > 0.5 && res.totalHeadM < 3.0);
+});
+
+test('Unit converter handles airflow, cooling power, pressure, and affine temperature', () => {
+  const air = convertCategoryValue('airflow', 500, 'ls').results;
+  const m3h = air.find((x) => x.id === 'm3h').value;
+  const cfm = air.find((x) => x.id === 'cfm').value;
+  assert.ok(Math.abs(m3h - 1800) < 0.1);
+  assert.ok(Math.abs(cfm - 1059.44) < 0.5);
+
+  const pwr = convertCategoryValue('power', 1, 'rt').results;
+  assert.ok(Math.abs(pwr.find((x) => x.id === 'kw').value - 3.51685) < 1e-3);
+  assert.ok(Math.abs(pwr.find((x) => x.id === 'btuh').value - 12000) < 1);
+
+  const tmp = convertCategoryValue('temp', 25, 'c').results;
+  assert.ok(Math.abs(tmp.find((x) => x.id === 'f').value - 77) < 1e-6);
+  assert.ok(Math.abs(tmp.find((x) => x.id === 'k').value - 298.15) < 1e-6);
 });

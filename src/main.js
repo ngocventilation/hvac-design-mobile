@@ -10,6 +10,8 @@ import { VENTILATION_SPACES, calculateVentilation } from './calc/ventilation.js'
 import { AIR_STATE_PRESETS, calculateAirProperties } from './calc/psychrometrics.js';
 import { calculateVrvSelection, pickModelByCapacity } from './calc/daikinVrv.js';
 import { calculateFanElectrical, defaultMotorEfficiency, recommendStarter } from './calc/fanElectrical.js';
+import { CHILLER_PRESETS, sizeChillerPipe } from './calc/chillerPipe.js';
+import { CONVERTER_CATEGORIES } from './calc/converter.js';
 import { FACTORS, cToF, fmt } from './calc/units.js';
 import { loadState, saveState } from './state/store.js';
 import { icons } from './ui/icons.js';
@@ -20,6 +22,8 @@ import { renderVentResultsHtml, renderVentView } from './views/ventView.js';
 import { renderAirResultsHtml, renderAirView } from './views/airView.js';
 import { renderVrvResultsHtml, renderVrvView } from './views/vrvView.js';
 import { renderFanElecResultsHtml, renderFanElecView } from './views/fanElecView.js';
+import { renderChillerResultsHtml, renderChillerView } from './views/chillerView.js';
+import { renderConverterResultsHtml, renderConverterView } from './views/converterView.js';
 import { renderProjectsView } from './views/projectsView.js';
 
 const state = loadState();
@@ -130,6 +134,14 @@ function updateLiveResultsOnly() {
     root.innerHTML = renderFanElecResultsHtml(state);
     const dLbl = document.querySelector('[data-label="fanElec.maxDropPct"]');
     if (dLbl) dLbl.textContent = `${state.fanElec.maxDropPct}%`;
+  } else if (state.tab === 'chiller') {
+    root.innerHTML = renderChillerResultsHtml(state);
+    const fLbl = document.querySelector('[data-label="chiller.fittingAllowancePct"]');
+    if (fLbl) fLbl.textContent = `+${state.chiller.fittingAllowancePct}%`;
+    const pLbl = document.querySelector('[data-label="chiller.pumpEff"]');
+    if (pLbl) pLbl.textContent = `${fmt(state.chiller.pumpEff * 100, 0)}%`;
+  } else if (state.tab === 'converter') {
+    root.innerHTML = renderConverterResultsHtml(state);
   }
 }
 
@@ -163,6 +175,8 @@ function renderApp() {
   else if (state.tab === 'air') viewHtml = renderAirView(state);
   else if (state.tab === 'vrv') viewHtml = renderVrvView(state);
   else if (state.tab === 'fanElec') viewHtml = renderFanElecView(state);
+  else if (state.tab === 'chiller') viewHtml = renderChillerView(state);
+  else if (state.tab === 'converter') viewHtml = renderConverterView(state);
   else viewHtml = renderProjectsView(state);
 
   const tabs = [
@@ -173,6 +187,8 @@ function renderApp() {
     { id: 'air', label: 'Không khí', icon: icons.thermo },
     { id: 'vrv', label: 'VRV FCU', icon: icons.unit },
     { id: 'fanElec', label: 'Điện quạt', icon: icons.bolt },
+    { id: 'chiller', label: 'Chiller', icon: icons.droplet },
+    { id: 'converter', label: 'Đổi ĐV', icon: icons.swap },
     { id: 'projects', label: 'Hồ sơ', icon: icons.folder, badge: state.entries.length },
   ];
 
@@ -374,6 +390,73 @@ document.addEventListener('click', (e) => {
     state.fanElec.starterId = btn.dataset.setStarter;
     saveState(state);
     renderApp();
+    return;
+  }
+
+  // Chiller preset chip
+  if (btn.dataset.presetChiller) {
+    const preset = CHILLER_PRESETS.find((p) => p.id === btn.dataset.presetChiller);
+    if (preset) {
+      state.chiller.mode = 'kw';
+      state.chiller.coolingKw = preset.coolingKw;
+      state.chiller.deltaTC = preset.deltaTC;
+      state.chiller.lengthM = preset.lengthM;
+      state.chiller.name = `Ống nước lạnh — ${preset.label}`;
+      state.chiller.pickedDn = null;
+      saveState(state);
+      renderApp();
+    }
+    return;
+  }
+
+  // Chiller input mode toggle (kW | L/s)
+  if (btn.dataset.setChMode) {
+    const cur = sizeChillerPipe(state.chiller);
+    state.chiller.coolingKw = +cur.coolingKw.toFixed(1);
+    state.chiller.flowLs = +cur.flowLs.toFixed(2);
+    state.chiller.mode = btn.dataset.setChMode;
+    state.chiller.pickedDn = null;
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  // Manual pipe DN pick from table
+  if (btn.dataset.pickChillerDn) {
+    state.chiller.pickedDn = btn.dataset.pickChillerDn;
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  // Unit Converter category switch
+  if (btn.dataset.setConvCat) {
+    const cat = CONVERTER_CATEGORIES.find((c) => c.id === btn.dataset.setConvCat);
+    if (cat) {
+      state.converter.categoryId = cat.id;
+      state.converter.value = cat.defaultVal;
+      state.converter.fromUnit = cat.defaultUnit;
+      saveState(state);
+      renderApp();
+    }
+    return;
+  }
+
+  // Unit Converter preset chip
+  if (btn.dataset.convPresetVal && btn.dataset.convPresetUnit) {
+    state.converter.value = Number(btn.dataset.convPresetVal);
+    state.converter.fromUnit = btn.dataset.convPresetUnit;
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  // Tap-to-copy converted value
+  if (btn.dataset.copyText) {
+    const txt = btn.dataset.copyText;
+    navigator.clipboard?.writeText(txt)
+      .then(() => showToast(`Đã sao chép: ${txt}`))
+      .catch(() => showToast(txt));
     return;
   }
 
@@ -589,6 +672,25 @@ document.addEventListener('click', (e) => {
         voltageDropPct: res.voltageDropPct,
       },
     });
+  } else if (action === 'save-chiller') {
+    const res = sizeChillerPipe(state.chiller);
+    const a = res.active;
+    addEntry({
+      type: 'chiller',
+      name: state.chiller.name || 'Ống nước lạnh Chiller',
+      summary: `${a.dn} (${res.material.label}) · ${fmt(res.flowLs, 2)} L/s (${fmt(res.flowM3h, 1)} m³/h) · ${fmt(a.velocityMs, 2)} m/s`,
+      detail: `${fmt(res.coolingKw, 1)} kW (${fmt(res.coolingRt, 1)} RT, ΔT ${res.deltaTC}°C) · ${fmt(a.frictionPaPerM, 0)} Pa/m · ${fmt(res.totalHeadM, 2)} mH₂O · Bảo ôn ${a.insulMm} mm`,
+      metrics: {
+        dn: a.dn,
+        odMm: a.odMm,
+        flowLs: res.flowLs,
+        flowM3h: res.flowM3h,
+        velocityMs: a.velocityMs,
+        frictionPaPerM: a.frictionPaPerM,
+        totalHeadM: res.totalHeadM,
+        insulMm: a.insulMm,
+      },
+    });
   } else if (action === 'pull-pressure-to-elec') {
     const res = calculatePressureDrop(state.pressure);
     state.fanElec.mode = 'airflow';
@@ -645,6 +747,10 @@ document.addEventListener('input', (e) => {
   }
 
   setNested(state, path, val);
+
+  if (path.startsWith('chiller.') && path !== 'chiller.name' && path !== 'chiller.lengthM' && path !== 'chiller.fittingAllowancePct' && path !== 'chiller.pumpEff') {
+    state.chiller.pickedDn = null;
+  }
 
   // Auto-pick Daikin VRV model when user drags capacity slider/input
   if (path === 'vrv.targetKw') {
@@ -716,6 +822,13 @@ document.addEventListener('change', (e) => {
     if (ph === 1 && state.fanElec.starterId === 'sd') {
       state.fanElec.starterId = 'dol';
     }
+    saveState(state);
+    renderApp();
+    return;
+  }
+
+  if (el.dataset.actionChange === 'chMaterial') {
+    state.chiller.pickedDn = null;
     saveState(state);
     renderApp();
     return;

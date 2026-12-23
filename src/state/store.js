@@ -107,6 +107,26 @@ export function createDefaultState() {
       maxDropPct: 3,
       isFireRated: false,
     },
+    chiller: {
+      name: 'Ống cấp nước lạnh CHWS-01',
+      mode: 'kw', // 'kw' | 'flow'
+      coolingKw: 35,
+      flowLs: 1.67,
+      deltaTC: 5,
+      materialId: 'steel_sch40',
+      method: 'friction', // 'friction' | 'velocity'
+      maxFrictionPaM: 250,
+      maxVelocityMs: 1.5,
+      lengthM: 30,
+      fittingAllowancePct: 35,
+      pumpEff: 0.70,
+      pickedDn: null,
+    },
+    converter: {
+      categoryId: 'airflow',
+      value: 500,
+      fromUnit: 'ls',
+    },
     projectName: 'Dự án Văn phòng ABC',
     entries: [],
   };
@@ -128,6 +148,8 @@ export function loadState() {
       air: { ...def.air, ...(saved.air || {}) },
       vrv: { ...def.vrv, ...(saved.vrv || {}) },
       fanElec: { ...def.fanElec, ...(saved.fanElec || {}) },
+      chiller: { ...def.chiller, ...(saved.chiller || {}) },
+      converter: { ...def.converter, ...(saved.converter || {}) },
       entries: Array.isArray(saved.entries) ? saved.entries : [],
     };
   } catch {

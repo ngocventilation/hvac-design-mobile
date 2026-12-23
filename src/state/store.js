@@ -4,7 +4,7 @@ const STORAGE_KEY = 'airspec_hvac_state_v1';
 
 export function createDefaultState() {
   return {
-    tab: 'cooling', // 'cooling' | 'duct' | 'pressure' | 'vent' | 'projects'
+    tab: 'home', // 'home' | 'cooling' | 'duct' | 'pressure' | 'vent' | 'air' | 'vrv' | 'fanElec' | 'chiller' | 'converter' | 'projects'
     unitSystem: 'SI', // 'SI' | 'IP'
     theme: 'light', // 'light' | 'dark'
     cooling: {

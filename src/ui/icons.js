@@ -25,4 +25,7 @@ export const icons = {
   bolt: base('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'),
   droplet: base('<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>'),
   swap: base('<path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"/>'),
+  grid: base('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'),
+  arrowLeft: base('<path d="M19 12H5M11 18l-6-6 6-6"/>'),
+  search: base('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'),
 };

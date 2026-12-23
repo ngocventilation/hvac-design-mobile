@@ -24,6 +24,7 @@ import { renderVrvResultsHtml, renderVrvView } from './views/vrvView.js';
 import { renderFanElecResultsHtml, renderFanElecView } from './views/fanElecView.js';
 import { renderChillerResultsHtml, renderChillerView } from './views/chillerView.js';
 import { renderConverterResultsHtml, renderConverterView } from './views/converterView.js';
+import { renderHomeView } from './views/homeView.js';
 import { renderProjectsView } from './views/projectsView.js';
 
 const state = loadState();
@@ -168,7 +169,8 @@ function renderApp() {
   const app = document.getElementById('app');
 
   let viewHtml = '';
-  if (state.tab === 'cooling') viewHtml = renderCoolingView(state);
+  if (state.tab === 'home') viewHtml = renderHomeView(state);
+  else if (state.tab === 'cooling') viewHtml = renderCoolingView(state);
   else if (state.tab === 'duct') viewHtml = renderDuctView(state);
   else if (state.tab === 'pressure') viewHtml = renderPressureView(state);
   else if (state.tab === 'vent') viewHtml = renderVentView(state);
@@ -179,15 +181,10 @@ function renderApp() {
   else if (state.tab === 'converter') viewHtml = renderConverterView(state);
   else viewHtml = renderProjectsView(state);
 
+  const isSubTool = !['home', 'duct', 'converter', 'projects'].includes(state.tab);
   const tabs = [
-    { id: 'cooling', label: 'Tải lạnh', icon: icons.snow },
+    { id: 'home', label: 'Công cụ', icon: icons.grid },
     { id: 'duct', label: 'Ống gió', icon: icons.duct },
-    { id: 'pressure', label: 'Tổn thất', icon: icons.gauge },
-    { id: 'vent', label: 'Gió tươi', icon: icons.wind },
-    { id: 'air', label: 'Không khí', icon: icons.thermo },
-    { id: 'vrv', label: 'VRV FCU', icon: icons.unit },
-    { id: 'fanElec', label: 'Điện quạt', icon: icons.bolt },
-    { id: 'chiller', label: 'Chiller', icon: icons.droplet },
     { id: 'converter', label: 'Đổi ĐV', icon: icons.swap },
     { id: 'projects', label: 'Hồ sơ', icon: icons.folder, badge: state.entries.length },
   ];
@@ -197,7 +194,10 @@ function renderApp() {
       <header class="topbar">
         <div class="topbar-inner">
           <div class="brand">
-            <img src="./icon.svg" alt="AirSpec HVAC" class="brand-mark" />
+            ${isSubTool
+              ? `<button type="button" class="back-hub-btn" data-nav="home" aria-label="Quay lại danh mục công cụ">${icons.arrowLeft.replace('<svg', '<svg width="17" height="17"')}</button>`
+              : `<img src="./icon.svg" alt="AirSpec HVAC" class="brand-mark" />`
+            }
             <div class="brand-text">
               <span class="brand-title">AirSpec HVAC</span>
               <span class="brand-sub">TCVN 5687 · ASHRAE</span>
@@ -219,13 +219,16 @@ function renderApp() {
 
       <nav class="bottom-nav" aria-label="Điều hướng chính">
         <div class="bottom-nav-inner">
-          ${tabs.map((t) => `
-            <button type="button" class="nav-item ${state.tab === t.id ? 'active' : ''}" data-nav="${t.id}">
+          ${tabs.map((t) => {
+            const isActive = t.id === 'home' ? (state.tab === 'home' || isSubTool) : state.tab === t.id;
+            return `
+            <button type="button" class="nav-item ${isActive ? 'active' : ''}" data-nav="${t.id}">
               ${t.icon}
               <span>${t.label}</span>
               ${t.badge ? `<span class="nav-badge">${t.badge}</span>` : ''}
             </button>
-          `).join('')}
+          `;
+          }).join('')}
         </div>
       </nav>
     </div>
@@ -734,6 +737,22 @@ document.addEventListener('click', (e) => {
 // Live binding for inputs & sliders without losing focus
 document.addEventListener('input', (e) => {
   const el = e.target;
+  if (el.id === 'hub-search-input') {
+    const normalize = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').trim();
+    const q = normalize(el.value);
+    document.querySelectorAll('[data-hub-group]').forEach((section) => {
+      let visibleCount = 0;
+      section.querySelectorAll('[data-hub-item]').forEach((tile) => {
+        const hay = normalize(tile.dataset.hubItem || '');
+        const match = !q || hay.includes(q);
+        tile.style.display = match ? '' : 'none';
+        if (match) visibleCount++;
+      });
+      section.style.display = visibleCount > 0 ? '' : 'none';
+    });
+    return;
+  }
+
   const path = el.dataset.bind;
   if (!path) return;
   if (el.tagName === 'SELECT') return; // Handled on change
